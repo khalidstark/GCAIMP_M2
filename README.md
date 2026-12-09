@@ -78,3 +78,17 @@ If the run fails (red ❌ in the **Actions** tab), `Procedures.sql` is **not** u
 - Never edit `Procedures.sql` or `Executions.sql` by hand. CI overwrites them.
 - Run `git pull origin main` before you start working, so your branch stays up to date.
 - If you need to change `Tables.sql` or `Insertions.sql`, tell the team first, because it affects everyone's procedures.
+
+## Web App Template (`backend/` & `frontend/`)
+
+- **Backend (`backend/Gcaimp.Api`)**: ASP.NET Core Web API (.NET 11) connecting to `GCAIMP` via `ISqlExecutor`. Configure your SQL Server instance in `backend/Gcaimp.Api/appsettings.Development.json` (defaults to `localhost\SQLEXPRESS`).
+  ```bash
+  dotnet run --project backend/Gcaimp.Api
+  ```
+- **Frontend (`frontend/`)**: Vite + React + TypeScript app proxying `/api` requests to `http://localhost:5200`.
+  ```bash
+  cd frontend
+  npm install
+  npm run dev
+  ```
+

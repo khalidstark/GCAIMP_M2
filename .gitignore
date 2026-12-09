@@ -1,1 +1,16 @@
 .DS_Store
+
+# Visual Studio / IDEs
+.vs/
+*.user
+*.suo
+
+# .NET build artifacts
+backend/**/bin/
+backend/**/obj/
+
+# Node / React frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local

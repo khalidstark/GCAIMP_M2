@@ -1,0 +1,26 @@
+@Gcaimp.Api_HostAddress = http://localhost:5200
+
+GET {{Gcaimp.Api_HostAddress}}/api/health
+Accept: application/json
+
+###
+
+GET {{Gcaimp.Api_HostAddress}}/api/members/faculty-stats
+Accept: application/json
+
+###
+
+GET {{Gcaimp.Api_HostAddress}}/api/curriculum/programs
+Accept: application/json
+
+###
+
+GET {{Gcaimp.Api_HostAddress}}/api/offerings/semesters
+Accept: application/json
+
+###
+
+GET {{Gcaimp.Api_HostAddress}}/api/innovation/tools
+Accept: application/json
+
+###
