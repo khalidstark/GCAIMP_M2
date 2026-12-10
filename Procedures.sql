@@ -885,13 +885,21 @@ AS
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Academic_Instructor WHERE MemberID = @ProposerID)
     BEGIN
-        PRINT 'Only an academic instructor can submit a proposal.';
+        PRINT 'Error: Only an academic instructor can submit a proposal.';
+        RETURN;
+    END
+
+    IF NULLIF(LTRIM(RTRIM(@Title)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@Rationale)), '') IS NULL
+       OR NULLIF(LTRIM(RTRIM(@ModificationType)), '') IS NULL
+    BEGIN
+        PRINT 'Error: Title, rationale, and modification type are required.';
         RETURN;
     END
 
     IF NOT EXISTS (SELECT 1 FROM Course WHERE CourseCode = @CourseCode)
     BEGIN
-        PRINT 'This course does not exist.';
+        PRINT 'Error: This course does not exist.';
         RETURN;
     END
 
@@ -899,14 +907,14 @@ BEGIN
                    WHERE ProgramID = @ProgramID AND VersionLabel = @VersionLabel
                      AND AcademicYear = @AcademicYear)
     BEGIN
-        PRINT 'This curriculum version does not exist.';
+        PRINT 'Error: This curriculum version does not exist.';
         RETURN;
     END
 
     IF @AssessmentID IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM Outcome_Assessment WHERE AssessmentID = @AssessmentID)
     BEGIN
-        PRINT 'This assessment does not exist.';
+        PRINT 'Error: This assessment does not exist.';
         RETURN;
     END
 
@@ -915,7 +923,7 @@ BEGIN
     VALUES (@Title, @Rationale, @ModificationType, @CurrentStateSummary,
         @ProposedStateSummary, @ProposerID, @CourseCode, @ProgramID, @VersionLabel, @AcademicYear, @AssessmentID);
 
-    SELECT SCOPE_IDENTITY() AS ProposalID;
+    SELECT CAST(SCOPE_IDENTITY() AS INT) AS ProposalID;
 END;
 GO
 
@@ -925,6 +933,12 @@ CREATE PROCEDURE ReviseModificationProposal
     @ProposedStateSummary varchar(1000)
 AS
 BEGIN
+    IF NOT EXISTS (SELECT 1 FROM Modification_Proposal WHERE ProposalID = @ProposalID)
+    BEGIN
+        PRINT 'Error: This proposal does not exist.';
+        RETURN;
+    END
+
     DECLARE @LastDecision varchar(50);
 
     SELECT TOP 1 @LastDecision = Decision
@@ -934,13 +948,13 @@ BEGIN
 
     IF @LastDecision IS NULL OR @LastDecision <> 'Returned'
     BEGIN
-        PRINT 'Only a proposal that was returned for revision can be revised.';
+        PRINT 'Error: Only a proposal that was returned for revision can be revised.';
         RETURN;
     END
 
     UPDATE Modification_Proposal
-    SET Rationale            = ISNULL(@Rationale, Rationale),
-        ProposedStateSummary = ISNULL(@ProposedStateSummary, ProposedStateSummary),
+    SET Rationale            = ISNULL(NULLIF(LTRIM(RTRIM(@Rationale)), ''), Rationale),
+        ProposedStateSummary = ISNULL(NULLIF(LTRIM(RTRIM(@ProposedStateSummary)), ''), ProposedStateSummary),
         SubmissionDate       = GETDATE()
     WHERE ProposalID = @ProposalID;
 
@@ -1097,10 +1111,22 @@ RETURN
            mp.ModificationType,
            mp.CourseCode,
            am.FullName AS Proposer,
-           mp.SubmissionDate
+           mp.SubmissionDate,
+           mp.VersionLabel,
+           mp.AcademicYear,
+           mp.Rationale,
+           mp.CurrentStateSummary,
+           mp.ProposedStateSummary,
+           latest.Decision AS LatestDecision,
+           latest.DecisionLevel AS LatestDecisionLevel
     FROM Modification_Proposal mp
     JOIN Academic_Member am ON am.MemberID = mp.ProposerID
+    OUTER APPLY (SELECT TOP 1 ar.Decision, ar.DecisionLevel
+                 FROM Approval_Record ar
+                 WHERE ar.ProposalID = mp.ProposalID
+                 ORDER BY ar.DecisionDate DESC, ar.ApprovalID DESC) latest
     WHERE mp.ProgramID = @ProgramID
+      AND ISNULL(latest.Decision, '') <> 'Escalated'
       AND NOT EXISTS (SELECT 1 FROM Approval_Record ar
                       WHERE ar.ProposalID = mp.ProposalID
                         AND ar.Decision IN ('Approved', 'Rejected')
@@ -1116,24 +1142,29 @@ AS
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Curriculum_Reviewer WHERE MemberID = @ReviewerID)
     BEGIN
-        PRINT 'Only a curriculum reviewer can review a proposal.';
+        PRINT 'Error: Only a curriculum reviewer can review a proposal.';
         RETURN;
     END
 
     IF NOT EXISTS (SELECT 1 FROM Modification_Proposal WHERE ProposalID = @ProposalID)
     BEGIN
-        PRINT 'This proposal does not exist.';
+        PRINT 'Error: This proposal does not exist.';
         RETURN;
     END
 
     IF @Decision NOT IN ('Approved', 'Rejected', 'Returned')
     BEGIN
-        PRINT 'Decision must be Approved, Rejected or Returned.';
+        PRINT 'Error: Decision must be Approved, Rejected or Returned.';
         RETURN;
     END
 
     INSERT INTO Approval_Record (Decision, DecisionLevel, Comments, DeciderID, ProposalID)
     VALUES (@Decision, 'Reviewer', @Comments, @ReviewerID, @ProposalID);
+
+    DECLARE @ApprovalID INT = CAST(SCOPE_IDENTITY() AS INT);
+    INSERT INTO Audit_Log (ActionType, ChangeSummary, ActorID, ProposalID, ApprovalID)
+    VALUES ('Create', 'Reviewer decision ' + @Decision + ' on proposal ' + CAST(@ProposalID AS VARCHAR(10)),
+            @ReviewerID, @ProposalID, @ApprovalID);
 
     PRINT 'Review recorded.';
 END;
@@ -1166,13 +1197,13 @@ AS
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM Dean WHERE MemberID = @DeanID)
     BEGIN
-        PRINT 'Only a dean can decide on a proposal.';
+        PRINT 'Error: Only a dean can decide on a proposal.';
         RETURN;
     END
 
     IF NOT EXISTS (SELECT 1 FROM Modification_Proposal WHERE ProposalID = @ProposalID)
     BEGIN
-        PRINT 'This proposal does not exist.';
+        PRINT 'Error: This proposal does not exist.';
         RETURN;
     END
 
@@ -1182,18 +1213,23 @@ BEGIN
                    JOIN Faculty f ON f.FacultyID = p.FacultyID
                    WHERE mp.ProposalID = @ProposalID AND f.DeanID = @DeanID)
     BEGIN
-        PRINT 'This proposal is not in your faculty.';
+        PRINT 'Error: This proposal is not in your faculty.';
         RETURN;
     END
 
-    IF @Decision NOT IN ('Approved', 'Rejected', 'Returned')
+    IF @Decision NOT IN ('Approved', 'Rejected', 'Returned', 'Escalated')
     BEGIN
-        PRINT 'Decision must be Approved, Rejected or Returned.';
+        PRINT 'Error: Decision must be Approved, Rejected, Returned or Escalated.';
         RETURN;
     END
 
     INSERT INTO Approval_Record (Decision, DecisionLevel, Comments, DeciderID, ProposalID)
     VALUES (@Decision, 'Dean', @Comments, @DeanID, @ProposalID);
+
+    DECLARE @ApprovalID INT = CAST(SCOPE_IDENTITY() AS INT);
+    INSERT INTO Audit_Log (ActionType, ChangeSummary, ActorID, ProposalID, ApprovalID)
+    VALUES ('Create', 'Dean decision ' + @Decision + ' on proposal ' + CAST(@ProposalID AS VARCHAR(10)),
+            @DeanID, @ProposalID, @ApprovalID);
 
     PRINT 'Decision recorded.';
 END;
@@ -1326,7 +1362,7 @@ BEGIN
                    WHERE ProgramID = @ProgramID AND VersionLabel = @VersionLabel
                      AND AcademicYear = @AcademicYear AND Status = 'Draft')
     BEGIN
-        PRINT 'Only an existing draft version can be approved.';
+        PRINT 'Error: Only an existing draft version can be approved.';
         RETURN;
     END
 
