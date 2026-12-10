@@ -19,8 +19,72 @@ public sealed class SqlExecutor(IConfiguration configuration) : ISqlExecutor
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
+        return await QueryInternalAsync(connection, null, sql, parameters, commandType, cancellationToken);
+    }
 
-        await using var command = CreateCommand(connection, sql, commandType, parameters);
+    public async Task<int> ExecuteAsync(
+        string sql,
+        IEnumerable<SqlParameter>? parameters = null,
+        CommandType commandType = CommandType.StoredProcedure,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await ExecuteWithResultAsync(sql, parameters, commandType, cancellationToken);
+        return result.RowsAffected;
+    }
+
+    public async Task<SqlExecutionResult> ExecuteWithResultAsync(
+        string sql,
+        IEnumerable<SqlParameter>? parameters = null,
+        CommandType commandType = CommandType.StoredProcedure,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        return await ExecuteWithResultInternalAsync(connection, null, sql, parameters, commandType, cancellationToken);
+    }
+
+    public async Task<T?> ExecuteScalarAsync<T>(
+        string sql,
+        IEnumerable<SqlParameter>? parameters = null,
+        CommandType commandType = CommandType.Text,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        return await ExecuteScalarInternalAsync<T>(connection, null, sql, parameters, commandType, cancellationToken);
+    }
+
+    public async Task<T> ExecuteInTransactionAsync<T>(
+        Func<ISqlExecutor, CancellationToken, Task<T>> work,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            var scopedExecutor = new ScopedSqlExecutor(connection, transaction);
+            var result = await work(scopedExecutor, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
+    private static async Task<IReadOnlyList<Dictionary<string, object?>>> QueryInternalAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        string sql,
+        IEnumerable<SqlParameter>? parameters,
+        CommandType commandType,
+        CancellationToken cancellationToken)
+    {
+        await using var command = CreateCommand(connection, transaction, sql, commandType, parameters);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
 
         var rows = new List<Dictionary<string, object?>>();
@@ -39,29 +103,55 @@ public sealed class SqlExecutor(IConfiguration configuration) : ISqlExecutor
         return rows;
     }
 
-    public async Task<int> ExecuteAsync(
+    private static async Task<SqlExecutionResult> ExecuteWithResultInternalAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
         string sql,
-        IEnumerable<SqlParameter>? parameters = null,
-        CommandType commandType = CommandType.StoredProcedure,
-        CancellationToken cancellationToken = default)
+        IEnumerable<SqlParameter>? parameters,
+        CommandType commandType,
+        CancellationToken cancellationToken)
     {
-        await using var connection = new SqlConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
+        var messages = new List<string>();
+        void OnInfoMessage(object sender, SqlInfoMessageEventArgs args)
+        {
+            foreach (var line in args.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = line.Trim();
+                if (!string.IsNullOrEmpty(trimmed))
+                {
+                    messages.Add(trimmed);
+                }
+            }
+        }
 
-        await using var command = CreateCommand(connection, sql, commandType, parameters);
-        return await command.ExecuteNonQueryAsync(cancellationToken);
+        connection.InfoMessage += OnInfoMessage;
+        try
+        {
+            await using var command = CreateCommand(connection, transaction, sql, commandType, parameters);
+            var rowsAffected = await command.ExecuteNonQueryAsync(cancellationToken);
+            var errorLine = messages.FirstOrDefault(m =>
+                m.StartsWith("Error:", StringComparison.OrdinalIgnoreCase));
+            var errorMessage = errorLine is null
+                ? null
+                : errorLine["Error:".Length..].Trim();
+
+            return new SqlExecutionResult(rowsAffected, messages, errorMessage);
+        }
+        finally
+        {
+            connection.InfoMessage -= OnInfoMessage;
+        }
     }
 
-    public async Task<T?> ExecuteScalarAsync<T>(
+    private static async Task<T?> ExecuteScalarInternalAsync<T>(
+        SqlConnection connection,
+        SqlTransaction? transaction,
         string sql,
-        IEnumerable<SqlParameter>? parameters = null,
-        CommandType commandType = CommandType.Text,
-        CancellationToken cancellationToken = default)
+        IEnumerable<SqlParameter>? parameters,
+        CommandType commandType,
+        CancellationToken cancellationToken)
     {
-        await using var connection = new SqlConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
-
-        await using var command = CreateCommand(connection, sql, commandType, parameters);
+        await using var command = CreateCommand(connection, transaction, sql, commandType, parameters);
         var result = await command.ExecuteScalarAsync(cancellationToken);
 
         if (result is null || result is DBNull)
@@ -74,11 +164,12 @@ public sealed class SqlExecutor(IConfiguration configuration) : ISqlExecutor
 
     private static SqlCommand CreateCommand(
         SqlConnection connection,
+        SqlTransaction? transaction,
         string sql,
         CommandType commandType,
         IEnumerable<SqlParameter>? parameters)
     {
-        var command = new SqlCommand(sql, connection)
+        var command = new SqlCommand(sql, connection, transaction)
         {
             CommandType = commandType
         };
@@ -92,5 +183,44 @@ public sealed class SqlExecutor(IConfiguration configuration) : ISqlExecutor
         }
 
         return command;
+    }
+
+    private sealed class ScopedSqlExecutor(SqlConnection connection, SqlTransaction transaction) : ISqlExecutor
+    {
+        public Task<IReadOnlyList<Dictionary<string, object?>>> QueryAsync(
+            string sql,
+            IEnumerable<SqlParameter>? parameters = null,
+            CommandType commandType = CommandType.Text,
+            CancellationToken cancellationToken = default) =>
+            QueryInternalAsync(connection, transaction, sql, parameters, commandType, cancellationToken);
+
+        public async Task<int> ExecuteAsync(
+            string sql,
+            IEnumerable<SqlParameter>? parameters = null,
+            CommandType commandType = CommandType.StoredProcedure,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await ExecuteWithResultAsync(sql, parameters, commandType, cancellationToken);
+            return result.RowsAffected;
+        }
+
+        public Task<SqlExecutionResult> ExecuteWithResultAsync(
+            string sql,
+            IEnumerable<SqlParameter>? parameters = null,
+            CommandType commandType = CommandType.StoredProcedure,
+            CancellationToken cancellationToken = default) =>
+            ExecuteWithResultInternalAsync(connection, transaction, sql, parameters, commandType, cancellationToken);
+
+        public Task<T?> ExecuteScalarAsync<T>(
+            string sql,
+            IEnumerable<SqlParameter>? parameters = null,
+            CommandType commandType = CommandType.Text,
+            CancellationToken cancellationToken = default) =>
+            ExecuteScalarInternalAsync<T>(connection, transaction, sql, parameters, commandType, cancellationToken);
+
+        public Task<T> ExecuteInTransactionAsync<T>(
+            Func<ISqlExecutor, CancellationToken, Task<T>> work,
+            CancellationToken cancellationToken = default) =>
+            work(this, cancellationToken);
     }
 }

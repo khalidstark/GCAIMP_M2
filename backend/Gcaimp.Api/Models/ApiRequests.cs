@@ -1,14 +1,53 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Gcaimp.Api.Models;
 
+public sealed record ApiErrorResponse(
+    string Message,
+    string Reason,
+    string Steps);
+
+public sealed record LoginRequest(
+    [Required, EmailAddress] string Email,
+    [Required] string Password);
+
+public sealed record RegisterAdminRequest(
+    [Required, MaxLength(150)] string FullName,
+    [Required, MaxLength(50)] string UniversityIDNo,
+    [Required, EmailAddress, MaxLength(150)] string Email,
+    [Required, MinLength(6), MaxLength(200)] string Password,
+    [MaxLength(50)] string? Phone,
+    [MaxLength(50)] string? AcademicRank,
+    [MaxLength(50)] string? EmploymentStatus,
+    int? FacultyID,
+    [MaxLength(50)] string? AdminLevel);
+
 public sealed record AddAcademicMemberRequest(
-    string FullName,
-    string UniversityIDNo,
-    string Email,
-    string? Phone,
-    string? AcademicRank,
-    string? EmploymentStatus,
-    string AccountStatus,
-    int FacultyID);
+    [Required, MaxLength(150)] string FullName,
+    [Required, MaxLength(50)] string UniversityIDNo,
+    [Required, EmailAddress, MaxLength(150)] string Email,
+    [MaxLength(50)] string? Phone,
+    [MaxLength(50)] string? AcademicRank,
+    [MaxLength(50)] string? EmploymentStatus,
+    string AccountStatus = "Active",
+    int? FacultyID = null,
+    [MinLength(6), MaxLength(200)] string? Password = null);
+
+public sealed record UpdateContactInfoRequest(
+    [EmailAddress, MaxLength(150)] string? Email,
+    [MaxLength(50)] string? Phone);
+
+public sealed record UpdateAccountStatusRequest(
+    [Required, MaxLength(50)] string AccountStatus);
+
+public sealed record AssignInstructorRoleRequest(
+    [MaxLength(150)] string? ResearchArea,
+    [MaxLength(50)] string? OfficeLocation,
+    [Range(0, 100)] int? TeachingLoad);
+
+public sealed record AssignTeachingAssistantRoleRequest(
+    [MaxLength(50)] string? AssistantLevel,
+    [Required] int SupervisorID);
 
 public sealed record AddProgramRequest(
     string Name,

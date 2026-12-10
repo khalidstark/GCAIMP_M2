@@ -1,4 +1,9 @@
+using System.Security.Claims;
+using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
+using Gcaimp.Api.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -11,15 +16,87 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(allowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .AllowCredentials();
     });
 });
 
+builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ISqlExecutor, SqlExecutor>();
+builder.Services.AddSingleton<AuthService>();
+builder.Services.AddHostedService<AuthSeedHostedService>();
+
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "gcaimp.session";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.SlidingExpiration = true;
+
+        options.Events = new CookieAuthenticationEvents
+        {
+            OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                    "Authentication required.",
+                    "You are not signed in or your session expired.",
+                    "Sign in to continue."));
+            },
+            OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                    "Access denied.",
+                    "Your current role does not have permission for this action.",
+                    "Sign in with an authorized role or ask a System Admin for access."));
+            },
+            OnValidatePrincipal = async context =>
+            {
+                var rawId = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (!int.TryParse(rawId, out var memberId))
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    return;
+                }
+
+                var authService = context.HttpContext.RequestServices.GetRequiredService<AuthService>();
+                var snapshot = await authService.GetOrLoadSnapshotAsync(memberId, context.HttpContext.RequestAborted);
+
+                if (snapshot is null || !string.Equals(snapshot.AccountStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    return;
+                }
+
+                var currentRoles = context.Principal!.FindAll(ClaimTypes.Role)
+                    .Select(c => c.Value)
+                    .OrderBy(r => r, StringComparer.Ordinal);
+
+                var latestRoles = snapshot.Roles.OrderBy(r => r, StringComparer.Ordinal);
+
+                if (!currentRoles.SequenceEqual(latestRoles, StringComparer.Ordinal))
+                {
+                    context.ReplacePrincipal(AuthService.BuildPrincipal(snapshot));
+                    context.ShouldRenew = true;
+                }
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+Directory.CreateDirectory(webRoot);
 
 if (app.Environment.IsDevelopment())
 {
@@ -30,7 +107,9 @@ else
     app.UseHttpsRedirection();
 }
 
+app.UseStaticFiles();
 app.UseCors("Frontend");
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
