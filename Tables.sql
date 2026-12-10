@@ -530,3 +530,19 @@ CREATE TABLE Audit_Log (
     EvidenceID     INT NULL REFERENCES Evidence(EvidenceID)
 );
 GO
+
+CREATE TABLE System_Admin (
+    MemberID    INT PRIMARY KEY REFERENCES Academic_Member(MemberID) ON DELETE CASCADE,
+    AdminLevel  VARCHAR(50) NOT NULL DEFAULT 'Standard',
+    CreatedAt   DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO
+
+CREATE TABLE User_Account (
+    MemberID           INT PRIMARY KEY REFERENCES Academic_Member(MemberID) ON DELETE CASCADE,
+    PasswordHash       VARCHAR(500) NOT NULL,
+    ProfilePictureUrl  VARCHAR(500) NULL,
+    CreatedAt          DATETIME NOT NULL DEFAULT GETDATE(),
+    LastLoginAt        DATETIME NULL
+);
+GO

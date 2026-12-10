@@ -1,9 +1,11 @@
 using Gcaimp.Api.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 
 namespace Gcaimp.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public sealed class InnovationController(ISqlExecutor sqlExecutor) : ControllerBase
