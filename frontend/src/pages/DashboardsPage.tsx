@@ -179,7 +179,7 @@ function FullReport({ open, semesterId, semesterLabel, isManagement, onClose }: 
     request
       .then((data) => { setRows(data); setNotice(null); })
       .catch((err) => { setRows([]); setNotice({ kind: 'error', problem: problemOf(err) }); });
-    const scroll = window.setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 260);
+    const scroll = window.setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 1500);
     return () => window.clearTimeout(scroll);
   }, [open, semesterId, isManagement]);
 
