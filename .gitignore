@@ -15,5 +15,8 @@ frontend/dist/
 frontend/.env
 frontend/.env.local
 
-# Evidence files uploaded through the Innovation page (Component 4)
-backend/Gcaimp.Api/wwwroot/uploads/evidence/
+# Local environment files and uploaded artifacts
+.env
+backend/**/.env
+tools/qdrant/
+backend/Gcaimp.Api/wwwroot/uploads/
