@@ -18,6 +18,7 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
   const [semesterId, setSemesterId] = useState<number | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [replay, setReplay] = useState(0);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     component5Api
@@ -43,8 +44,20 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
           light={isManagement ? 'See every faculty' : 'Your faculty,'}
           bold={isManagement ? 'at a glance' : 'this semester'}
           text={isManagement ? 'Initiatives, approvals and tool adoption this semester.' : `${session.facultyName ?? 'Faculty'}: initiatives, approvals and outcomes.`}
-          onReady={() => setReplay((r) => r + 1)}
+          open={reportOpen}
+          onReady={() => { setReplay((r) => r + 1); setReportOpen(true); }}
+          onClose={() => setReportOpen(false)}
         />
+
+        {semesterId !== null && (
+          <FullReport
+            open={reportOpen}
+            semesterId={semesterId}
+            semesterLabel={semesterLabel}
+            isManagement={isManagement}
+            onClose={() => setReportOpen(false)}
+          />
+        )}
 
         <div className="section-head">
           <h3>This semester</h3>
@@ -87,26 +100,30 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
 
 const BAR_HEIGHTS = [26, 43, 60, 79, 100];
 
-function ReportHero({ eyebrow, light, bold, text, onReady }: { eyebrow: string; light: string; bold: string; text: string; onReady: () => void }) {
-  const [phase, setPhase] = useState<'idle' | 'building' | 'ready'>('idle');
+function ReportHero({ eyebrow, light, bold, text, open, onReady, onClose }: {
+  eyebrow: string; light: string; bold: string; text: string; open: boolean; onReady: () => void; onClose: () => void;
+}) {
+  const [building, setBuilding] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  const phase = building ? 'building' : open ? 'ready' : 'idle';
+
   function press() {
-    if (phase === 'building') return;
-    if (phase === 'ready') {
-      setPhase('idle');
+    if (building) return;
+    if (open) {
+      onClose();
       return;
     }
-    setPhase('building');
+    setBuilding(true);
     timer.current = window.setTimeout(() => {
-      setPhase('ready');
+      setBuilding(false);
       onReady();
-    }, 650);
+    }, 1100);
   }
 
-  const label = phase === 'idle' ? 'Open full report' : phase === 'building' ? 'Building report…' : 'Report ready';
+  const label = phase === 'idle' ? 'Open full report' : phase === 'building' ? 'Building report…' : 'Hide report';
 
   return (
     <section className={`hero hero-${phase}`}>
@@ -114,19 +131,102 @@ function ReportHero({ eyebrow, light, bold, text, onReady }: { eyebrow: string; 
         <p className="hero-eyebrow">{eyebrow}</p>
         <h2><span>{light}</span><strong>{bold}</strong></h2>
         <p className="hero-text">{text}</p>
-        <button type="button" className="hero-btn" onClick={press}>
-          <span className="hero-btn-label">{label}</span>
-          <span className="hero-btn-icon">{phase === 'ready' ? <Icon name="check" size={18} stroke={3} /> : <Icon name="arrow" size={18} />}</span>
+        <button type="button" className="hero-btn" onClick={press} aria-expanded={open}>
+          <span className="hero-btn-label" key={phase}>{label}</span>
+          <span className="hero-btn-icon" key={`icon-${phase}`}>
+            {phase === 'ready' ? <Icon name="check" size={18} stroke={3} /> : <Icon name="arrow" size={18} />}
+          </span>
+          <span className="hero-btn-progress" />
         </button>
       </div>
 
       <div className="hero-art" aria-hidden="true">
+        <span className="hero-scan" />
         <span className="hero-sun" />
         <span className="hero-badge"><i />+18% approvals</span>
         <span className="hero-spark s1" /><span className="hero-spark s2" /><span className="hero-spark s3" />
         {BAR_HEIGHTS.map((h, i) => (
           <span key={i} className="hero-bar" style={{ '--h': h, '--i': i } as CSSProperties} />
         ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Full report: slides open under the hero ---------- */
+
+const humanize = (key: string) =>
+  key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/Pct/g, '%').replace(/Avg/g, 'Average');
+
+const showValue = (value: unknown) => {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'number' && !Number.isInteger(value)) return value.toFixed(1);
+  return String(value);
+};
+
+function FullReport({ open, semesterId, semesterLabel, isManagement, onClose }: {
+  open: boolean; semesterId: number; semesterLabel: string; isManagement: boolean; onClose: () => void;
+}) {
+  const [rows, setRows] = useState<SqlRow[]>([]);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const ref = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const request = isManagement
+      ? component5Api.universityDashboard(semesterId)
+      : component5Api.facultyDashboard(semesterId).then((row) => (row ? [row] : []));
+    request
+      .then((data) => { setRows(data); setNotice(null); })
+      .catch((err) => { setRows([]); setNotice({ kind: 'error', problem: problemOf(err) }); });
+    const scroll = window.setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 260);
+    return () => window.clearTimeout(scroll);
+  }, [open, semesterId, isManagement]);
+
+  const columns = rows.length > 0 ? Object.keys(rows[0]).filter((k) => !k.endsWith('ID')) : [];
+
+  return (
+    <section ref={ref} className={open ? 'report open' : 'report'} aria-hidden={!open}>
+      <div>
+        <div className="report-inner">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">Full report · {semesterLabel}</p>
+              <h3>{isManagement ? 'Every faculty, every status' : 'Your faculty in numbers'}</h3>
+            </div>
+            <button type="button" className="btn btn-ghost" onClick={onClose} tabIndex={open ? 0 : -1}>Close</button>
+          </div>
+          <Notice notice={notice} onClose={() => setNotice(null)} />
+          {rows.length === 0 && !notice && <p className="empty">No data for this semester.</p>}
+
+          {isManagement && rows.length > 0 && (
+            <div className="table-scroll">
+              <table className="report-table">
+                <thead>
+                  <tr>{columns.map((c) => <th key={c} className={c === 'Faculty' ? '' : 'num'}>{humanize(c)}</th>)}</tr>
+                </thead>
+                <tbody key={String(open)}>
+                  {rows.map((r, i) => (
+                    <tr key={String(r.FacultyID ?? i)} style={{ '--i': i } as CSSProperties}>
+                      {columns.map((c) => <td key={c} className={c === 'Faculty' ? '' : 'num'}>{showValue(r[c])}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {!isManagement && rows.length > 0 && (
+            <dl className="report-facts" key={String(open)}>
+              {columns.map((c, i) => (
+                <div key={c} style={{ '--i': i } as CSSProperties}>
+                  <dt>{humanize(c)}</dt>
+                  <dd>{showValue(rows[0][c])}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
       </div>
     </section>
   );
