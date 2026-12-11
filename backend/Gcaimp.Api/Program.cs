@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
 using Gcaimp.Api.Models;
+using Gcaimp.Api.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
@@ -24,6 +25,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ISqlExecutor, SqlExecutor>();
 builder.Services.AddSingleton<AuthService>();
+builder.Services.AddSingleton<NotificationService>();
 builder.Services.AddHostedService<AuthSeedHostedService>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

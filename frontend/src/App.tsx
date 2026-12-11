@@ -1,12 +1,17 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { component5Api, ROLES, type Session } from './api/component5';
+import { AccreditationPage } from './pages/AccreditationPage';
+import { DashboardsPage } from './pages/DashboardsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { CurriculumPage } from './pages/CurriculumPage';
 import { InnovationPage } from './pages/InnovationPage';
 import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import './App.css';
+import './component5.css';
 
-type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'innovation';
+type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -18,6 +23,22 @@ const TABS: { key: TabKey; label: string }[] = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [session, setSession] = useState<Session | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const refreshUnread = useCallback(() => {
+    component5Api.unreadCount().then((r) => setUnreadCount(r.unreadCount)).catch(() => setUnreadCount(0));
+  }, []);
+
+  useEffect(() => {
+    component5Api.me().then((me) => { setSession(me); refreshUnread(); }).catch(() => setSession(null));
+  }, [refreshUnread]);
+
+  const roles = session?.roles ?? [];
+  const tabs = [...TABS];
+  if (session) tabs.push({ key: 'notifications', label: unreadCount > 0 ? `Notifications (${unreadCount})` : 'Notifications' });
+  if (roles.includes(ROLES.reviewer)) tabs.push({ key: 'accreditation', label: 'Accreditation' });
+  if (roles.includes(ROLES.dean) || roles.includes(ROLES.management)) tabs.push({ key: 'dashboards', label: 'Dashboards' });
 
   return (
     <div className="app-shell">
@@ -27,7 +48,7 @@ export default function App() {
           <h1>GCAIMP Portal</h1>
         </div>
         <nav className="tab-nav" aria-label="Primary modules">
-          {TABS.map((tab) => (
+          {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
@@ -46,6 +67,9 @@ export default function App() {
         {activeTab === 'curriculum' && <CurriculumPage />}
         {activeTab === 'offerings' && <OfferingsPage />}
         {activeTab === 'innovation' && <InnovationPage />}
+        {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
+        {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
+        {activeTab === 'dashboards' && session && <DashboardsPage session={session} />}
       </main>
     </div>
   );
