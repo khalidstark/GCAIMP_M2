@@ -34,7 +34,7 @@ export const ROLES = {
   reviewer: 'Curriculum Reviewer',
 } as const;
 
-async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     credentials: 'include',

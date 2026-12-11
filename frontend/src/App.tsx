@@ -9,8 +9,10 @@ import { InnovationPage } from './pages/InnovationPage';
 import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
 import { OverviewPage } from './pages/OverviewPage';
+import type { CurriculumViewKey } from './lib/curriculumViews';
 import './App.css';
 import './component5.css';
+import './component3.css';
 
 export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
@@ -34,8 +36,15 @@ function initials(name: string) {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [curriculumView, setCurriculumView] = useState<CurriculumViewKey | undefined>(undefined);
   const [session, setSession] = useState<Session | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+
+  /** Switches tab. A view name also opens that sub-tab of the Curriculum page. */
+  function navigate(tab: TabKey, view?: CurriculumViewKey) {
+    setActiveTab(tab);
+    setCurriculumView(view);
+  }
 
   const refreshUnread = useCallback(() => {
     component5Api.unreadCount().then((r) => setUnreadCount(r.unreadCount)).catch(() => setUnreadCount(0));
@@ -81,7 +90,7 @@ export default function App() {
               key={tab.key}
               type="button"
               className={activeTab === tab.key ? 'side-item active' : 'side-item'}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => navigate(tab.key)}
             >
               <Icon name={tab.icon} />
               {tab.label}
@@ -107,7 +116,7 @@ export default function App() {
 
           {session ? (
             <div className="topbar-user">
-              <button type="button" className="bell" aria-label="Open notifications" onClick={() => setActiveTab('notifications')}>
+              <button type="button" className="bell" aria-label="Open notifications" onClick={() => navigate('notifications')}>
                 <Icon name="bell" />
                 {unreadCount > 0 && <span className="bell-dot" />}
               </button>
@@ -125,13 +134,13 @@ export default function App() {
         <main className="page-enter" key={activeTab}>
           {activeTab === 'overview' && <OverviewPage />}
           {activeTab === 'members' && <MembersPage />}
-          {activeTab === 'curriculum' && <CurriculumPage />}
+          {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
           {activeTab === 'offerings' && <OfferingsPage />}
           {activeTab === 'innovation' && <InnovationPage />}
           {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
           {activeTab === 'dashboards' && session && (
-            <DashboardsPage session={session} onNavigate={setActiveTab} onCountChange={refreshUnread} />
+            <DashboardsPage session={session} onNavigate={navigate} onCountChange={refreshUnread} />
           )}
         </main>
       </div>

@@ -1,0 +1,424 @@
+/* ===== Component 3: curriculum modification & approval workflow =====
+   Built on the Component 5 tokens and panels (index.css, App.css, component5.css). */
+
+/* Kpi cards used as filters */
+.kpi-card-action {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+.kpi-card-action[aria-pressed='true'] {
+  border-color: var(--lav-strong);
+  box-shadow: 0 0 0 4px rgba(140, 124, 240, 0.14);
+}
+
+/* Sub-tabs: a sliding pill across equal columns (N tabs, set with --n and --i) */
+.subtabs {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 4px;
+  border-radius: 22px;
+  background: #eceaf5;
+}
+.subtabs::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: calc(4px + var(--i) * (100% - 8px) / var(--n));
+  width: calc((100% - 8px) / var(--n));
+  border-radius: 18px;
+  background: var(--text);
+  transition: left 0.45s var(--spring);
+}
+.subtabs button {
+  position: relative;
+  z-index: 1;
+  min-width: 124px;
+  padding: 0.45rem 1rem;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.3s ease;
+}
+.subtabs button:hover:not([aria-selected='true']) {
+  color: var(--text);
+}
+.subtabs button[aria-selected='true'] {
+  color: #fff;
+}
+
+/* Row list: the faculty-row layout with a trailing status column */
+.cur-row .faculty-main {
+  grid-template-columns: 92px minmax(0, 1fr) auto 46px;
+}
+.cur-row.static .faculty-main {
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  cursor: default;
+}
+.cur-trailing {
+  justify-self: end;
+  display: flex;
+}
+.cur-row.flash {
+  animation: row-flash 1.6s ease;
+}
+@keyframes row-flash {
+  0%, 30% { box-shadow: 0 0 0 4px rgba(255, 194, 75, 0.35); }
+  100% { box-shadow: none; }
+}
+
+/* Status chips */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #eceaf5;
+  color: #4a4666;
+}
+.status-chip::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+.status-chip[data-tone='lav'] { background: var(--lav-soft); color: var(--accent); }
+.status-chip[data-tone='amber'] { background: var(--amber-soft); color: #8a5a00; }
+.status-chip[data-tone='green'] { background: var(--green-soft); color: #11734f; }
+.status-chip[data-tone='red'] { background: var(--red-soft); color: #a3321c; }
+.status-chip[data-tone='grey'] { background: #eceaf5; color: #4a4666; }
+
+/* Expanded detail */
+.cur-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 22px;
+  padding: 6px 18px 18px 120px;
+}
+.cur-detail-grid h4 {
+  margin: 16px 0 6px;
+  font-size: 0.9rem;
+  letter-spacing: -0.01em;
+}
+.cur-detail-actions {
+  grid-column: 1 / -1;
+}
+.cur-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.state-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.state-box {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: #fbfbfe;
+}
+.state-box small {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.state-box p {
+  margin: 0;
+  font-size: 14px;
+}
+.state-box.is-proposed {
+  background: var(--lav-soft);
+  border-color: transparent;
+}
+.cur-rationale {
+  margin: 0;
+  font-size: 14px;
+  color: var(--indigo);
+}
+.cur-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+}
+.cur-facts div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.cur-facts dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cur-facts dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.audit-list li {
+  display: flex;
+  flex-direction: column;
+}
+.audit-list small {
+  color: var(--muted);
+}
+
+/* Approval timeline */
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 12px;
+}
+.timeline-step::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 18px;
+  bottom: -14px;
+  width: 2px;
+  background: var(--border);
+}
+.timeline-step:last-child::before {
+  display: none;
+}
+.timeline-dot {
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--lav-strong);
+  box-shadow: 0 0 0 4px #fff;
+}
+.timeline-step[data-tone='green'] .timeline-dot { background: var(--green); }
+.timeline-step[data-tone='amber'] .timeline-dot { background: var(--amber); }
+.timeline-step[data-tone='red'] .timeline-dot { background: var(--red); }
+.timeline-step strong {
+  display: block;
+  font-size: 14px;
+}
+.timeline-step span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.timeline-note {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--border);
+  border-radius: 0 10px 10px 0;
+  background: #fbfbfe;
+  font-size: 13px;
+  color: var(--indigo);
+}
+
+/* Decision and revise forms */
+.decision-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 0.5rem 0 1rem;
+}
+.decision-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fbfbfe;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.3s var(--spring), border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.decision-pill strong {
+  font-size: 0.95rem;
+}
+.decision-pill span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.decision-pill:hover {
+  transform: translateY(-2px);
+  border-color: var(--lav-strong);
+}
+.decision-pill[aria-pressed='true'] {
+  background: #fff;
+  border-color: var(--lav-strong);
+  box-shadow: 0 0 0 4px rgba(140, 124, 240, 0.15);
+}
+.decision-pill[data-decision='Approved'][aria-pressed='true'] {
+  border-color: var(--green);
+  box-shadow: 0 0 0 4px rgba(34, 176, 125, 0.15);
+}
+.decision-pill[data-decision='Returned'][aria-pressed='true'] {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 4px rgba(255, 194, 75, 0.25);
+}
+.decision-pill[data-decision='Rejected'][aria-pressed='true'],
+.decision-pill[data-decision='Escalated'][aria-pressed='true'] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 4px rgba(226, 85, 59, 0.14);
+}
+.counter {
+  align-self: flex-end;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.revise-panel {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--lav-soft);
+}
+.reviewer-note {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--amber-soft);
+  color: #5b4a1e;
+}
+.reviewer-note small {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.reviewer-note p {
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.detail-foot {
+  margin-top: 16px;
+}
+
+/* Approve confirmation */
+.confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--amber-soft);
+  color: #5b4a1e;
+  animation: slide-down 0.45s var(--spring) both;
+}
+.confirm-box p {
+  margin: 0;
+  font-size: 14px;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Curriculum versions */
+.sem-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.sem-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.sem-card small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sem-card ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+.diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.diff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.diff-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.diff-chip[data-kind='Added'] { background: var(--green-soft); color: #11734f; }
+.diff-chip[data-kind='Removed'] { background: var(--red-soft); color: #a3321c; }
+.diff-chip[data-kind='Moved'] { background: var(--amber-soft); color: #8a5a00; }
+
+/* Keep the detail readable on narrow screens */
+@media (max-width: 900px) {
+  .cur-detail-grid {
+    grid-template-columns: 1fr;
+    padding: 6px 18px 18px;
+  }
+  .state-pair {
+    grid-template-columns: 1fr;
+  }
+  .cur-row .faculty-main {
+    grid-template-columns: minmax(0, 1fr) auto 46px;
+  }
+  .cur-row .thumb {
+    display: none;
+  }
+  .cur-row.static .faculty-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
