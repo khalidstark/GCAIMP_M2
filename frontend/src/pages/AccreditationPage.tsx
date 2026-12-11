@@ -14,6 +14,7 @@ export function AccreditationPage() {
   const [reviews, setReviews] = useState<SqlRow[]>([]);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [editing, setEditing] = useState<SqlRow | null>(null);
+  const [flashId, setFlashId] = useState<number | null>(null);
 
   const loadReviews = useCallback(() => {
     component5Api.reviews().then(setReviews).catch((err) => setNotice({ kind: 'error', problem: problemOf(err) }));
@@ -26,6 +27,7 @@ export function AccreditationPage() {
 
   function done(text: string) {
     setNotice({ kind: 'success', text });
+    setFlashId(editing ? Number(editing.ReviewID) : null);
     setEditing(null);
     loadReviews();
   }
@@ -78,7 +80,7 @@ export function AccreditationPage() {
               </thead>
               <tbody>
                 {reviews.map((r) => (
-                  <tr key={String(r.ReviewID)}>
+                  <tr key={String(r.ReviewID)} className={Number(r.ReviewID) === flashId ? 'flash' : ''}>
                     <td>{r.ReviewID}</td>
                     <td>{r.ProgramName}</td>
                     <td>{r.AccreditingBody}</td>

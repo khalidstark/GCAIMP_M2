@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { component5Api, problemOf, ROLES, type Session } from '../api/component5';
+import { Icon } from '../components/Icon';
 import { Notice, type NoticeState } from '../components/Notice';
 import type { SqlRow } from '../types/gcaimp';
 
@@ -16,6 +17,7 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<NoticeState>(null);
+  const [popping, setPopping] = useState<number | null>(null);
 
   const load = useCallback(() => {
     component5Api
@@ -28,6 +30,8 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
   useEffect(load, [load]);
 
   async function markRead(id: number) {
+    setPopping(id);
+    window.setTimeout(() => setPopping(null), 600);
     try {
       const result = await component5Api.markRead(id);
       setNotice({ kind: 'success', text: result.message });
@@ -48,7 +52,7 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
           <h2>Your inbox</h2>
           <p className="muted">Decisions on your proposals and initiatives, and announcements sent to your role.</p>
         </div>
-        <div className="segmented" role="group" aria-label="Filter">
+        <div className={unreadOnly ? 'segmented right' : 'segmented'} role="group" aria-label="Filter">
           <button type="button" className={!unreadOnly ? 'active' : ''} onClick={() => { setLoading(true); setUnreadOnly(false); }}>All</button>
           <button type="button" className={unreadOnly ? 'active' : ''} onClick={() => { setLoading(true); setUnreadOnly(true); }}>Unread</button>
         </div>
@@ -73,6 +77,14 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
             const isRead = Boolean(row.ReadStatus);
             return (
               <li key={id} className={isRead ? 'inbox-item' : 'inbox-item unread'}>
+                <button
+                  type="button"
+                  className={`tick ${isRead ? 'done' : ''} ${popping === id ? 'pop' : ''}`}
+                  onClick={() => !isRead && markRead(id)}
+                  aria-label={isRead ? 'Read' : 'Mark as read'}
+                >
+                  <Icon name="check" size={14} stroke={3.2} />
+                </button>
                 <span className={`chip chip-${String(row.Urgency ?? 'Low').toLowerCase()}`}>{row.Urgency ?? '—'}</span>
                 <div className="inbox-body">
                   <p className="inbox-text">{row.MessageContent}</p>
@@ -89,14 +101,15 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
         </ul>
       </section>
 
-      {session.roles.includes(ROLES.management) && <BroadcastPanel />}
+      {session.roles.includes(ROLES.management) && <BroadcastPanel onSent={() => { load(); onCountChange(); }} />}
     </div>
   );
 }
 
-function BroadcastPanel() {
+function BroadcastPanel({ onSent }: { onSent: () => void }) {
   const [form, setForm] = useState({ messageContent: '', urgency: 'Medium', category: 'Announcement', targetRole: ROLES.instructor as string });
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const [notice, setNotice] = useState<NoticeState>(null);
 
   async function submit(event: FormEvent) {
@@ -106,6 +119,9 @@ function BroadcastPanel() {
       const result = await component5Api.broadcast(form);
       setNotice({ kind: 'success', text: result.message });
       setForm({ ...form, messageContent: '' });
+      setSent(true);
+      onSent();
+      window.setTimeout(() => setSent(false), 1800);
     } catch (err) {
       setNotice({ kind: 'error', problem: problemOf(err) });
     } finally {
@@ -150,7 +166,11 @@ function BroadcastPanel() {
           />
         </label>
         <div className="span-all form-actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send announcement'}</button>
+          <button type="submit" className={sent ? 'btn btn-primary is-sent' : 'btn btn-primary'} disabled={busy}>
+            {busy && <><span className="spinner" /> Sending…</>}
+            {!busy && sent && <><Icon name="check" size={16} stroke={3} /> Sent</>}
+            {!busy && !sent && <><Icon name="send" size={16} /> Send announcement</>}
+          </button>
         </div>
       </form>
     </section>
