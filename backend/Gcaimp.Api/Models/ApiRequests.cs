@@ -74,3 +74,34 @@ public sealed record AddSemesterRequest(
     string AcademicYear,
     DateOnly StartDate,
     DateOnly EndDate);
+
+public sealed record SubmitProposalRequest(
+    [Required, MaxLength(150)] string Title,
+    [Required, MaxLength(1000)] string Rationale,
+    [Required, MaxLength(50)] string ModificationType,
+    [MaxLength(1000)] string? CurrentStateSummary,
+    [MaxLength(1000)] string? ProposedStateSummary,
+    [Required, MaxLength(20)] string CourseCode,
+    [Range(1, int.MaxValue)] int ProgramID,
+    [Required, MaxLength(20)] string VersionLabel,
+    [Required, MaxLength(50)] string AcademicYear,
+    int? AssessmentID);
+
+public sealed record ReviseProposalRequest(
+    [MaxLength(1000)] string? Rationale,
+    [MaxLength(1000)] string? ProposedStateSummary);
+
+public sealed record ProposalDecisionRequest(
+    [Required, MaxLength(50)] string Decision,
+    [MaxLength(1000)] string? Comments);
+
+public sealed record ApproveCurriculumVersionRequest(
+    [Range(1, int.MaxValue)] int ProgramID,
+    [Required, MaxLength(20)] string VersionLabel,
+    [Required, MaxLength(50)] string AcademicYear);
+
+public sealed record UniversityDecisionRequest(
+    [Required, MaxLength(20)] string ItemType,
+    [Range(1, int.MaxValue)] int ItemID,
+    [Required, MaxLength(50)] string Decision,
+    [MaxLength(1000)] string? Comments);

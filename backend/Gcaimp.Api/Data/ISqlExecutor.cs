@@ -8,6 +8,11 @@ public sealed record SqlExecutionResult(
     IReadOnlyList<string> Messages,
     string? ErrorMessage);
 
+public sealed record SqlQueryResult(
+    IReadOnlyList<Dictionary<string, object?>> Rows,
+    IReadOnlyList<string> Messages,
+    string? ErrorMessage);
+
 /// <summary>
 /// Abstraction for executing T-SQL queries, table-valued functions, scalar functions, and stored procedures against GCAIMP.
 /// </summary>
@@ -17,6 +22,12 @@ public interface ISqlExecutor
         string sql,
         IEnumerable<SqlParameter>? parameters = null,
         CommandType commandType = CommandType.Text,
+        CancellationToken cancellationToken = default);
+
+    Task<SqlQueryResult> QueryWithResultAsync(
+        string sql,
+        IEnumerable<SqlParameter>? parameters = null,
+        CommandType commandType = CommandType.StoredProcedure,
         CancellationToken cancellationToken = default);
 
     Task<int> ExecuteAsync(
