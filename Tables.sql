@@ -546,3 +546,82 @@ CREATE TABLE User_Account (
     LastLoginAt        DATETIME NULL
 );
 GO
+
+CREATE TABLE Course_Material (
+    MaterialID           INT IDENTITY(1,1) PRIMARY KEY,
+    CourseCode           VARCHAR(20) NOT NULL REFERENCES Course(CourseCode) ON DELETE CASCADE,
+    SemesterID           INT NULL REFERENCES Semester(SemesterID),
+    UploadedByMemberID   INT NOT NULL REFERENCES Academic_Member(MemberID),
+    Category             VARCHAR(30) NOT NULL
+                         CHECK (Category IN ('Textbook', 'Slide', 'Assignment', 'Exam')),
+    Title                VARCHAR(200) NOT NULL,
+    LectureNumber        INT NOT NULL DEFAULT 0 CHECK (LectureNumber >= 0),
+    FileName             VARCHAR(260) NOT NULL,
+    FilePath             VARCHAR(500) NOT NULL,
+    ContentType          VARCHAR(100) NOT NULL,
+    PageOrSlideCount     INT NOT NULL DEFAULT 0,
+    ExtractedOutlineJson NVARCHAR(MAX) NULL,
+    UploadedAt           DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO
+
+CREATE TABLE Material_Chunk (
+    ChunkID          INT IDENTITY(1,1) PRIMARY KEY,
+    MaterialID       INT NOT NULL REFERENCES Course_Material(MaterialID) ON DELETE CASCADE,
+    ChunkIndex       INT NOT NULL,
+    PageOrSlideNo    INT NULL,
+    SectionTitle     NVARCHAR(250) NULL,
+    TextContent      NVARCHAR(MAX) NOT NULL,
+    TokenEstimate    INT NOT NULL DEFAULT 0,
+    EmbeddingModel   VARCHAR(100) NOT NULL,
+    CreatedAt        DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO
+
+CREATE TABLE Vector_Sync_Outbox (
+    OutboxID        BIGINT IDENTITY(1,1) PRIMARY KEY,
+    MaterialID      INT NOT NULL,
+    CourseCode      VARCHAR(20) NOT NULL,
+    Action          VARCHAR(20) NOT NULL CHECK (Action IN ('Upsert', 'Delete')),
+    PayloadJson     NVARCHAR(MAX) NULL,
+    Status          VARCHAR(20) NOT NULL DEFAULT 'Pending'
+                    CHECK (Status IN ('Pending', 'Done', 'Failed')),
+    RetryCount      INT NOT NULL DEFAULT 0,
+    LastError       NVARCHAR(1000) NULL,
+    CreatedAt       DATETIME NOT NULL DEFAULT GETDATE(),
+    ProcessedAt     DATETIME NULL
+);
+GO
+
+CREATE INDEX IX_Vector_Sync_Outbox_Status_OutboxID
+    ON Vector_Sync_Outbox (Status, OutboxID);
+GO
+
+CREATE TRIGGER TR_Course_Material_AfterDelete_Outbox
+ON Course_Material
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    INSERT INTO Vector_Sync_Outbox (MaterialID, CourseCode, Action, Status)
+    SELECT d.MaterialID, d.CourseCode, 'Delete', 'Pending'
+    FROM deleted d;
+END;
+GO
+
+CREATE TABLE Curriculum_Evaluation (
+    EvaluationID        INT IDENTITY(1,1) PRIMARY KEY,
+    CourseCode          VARCHAR(20) NOT NULL REFERENCES Course(CourseCode) ON DELETE CASCADE,
+    SemesterID          INT NULL REFERENCES Semester(SemesterID),
+    RequestedByMemberID INT NOT NULL REFERENCES Academic_Member(MemberID),
+    EvaluationType      VARCHAR(40) NOT NULL
+                        CHECK (EvaluationType IN ('SlidesAndOrdering', 'ExamReadiness', 'FullCourse')),
+    Status              VARCHAR(30) NOT NULL DEFAULT 'Completed'
+                        CHECK (Status IN ('Pending', 'Completed', 'Failed')),
+    OverallScore        DECIMAL(5,2) NULL,
+    Summary             NVARCHAR(MAX) NULL,
+    FindingsJson        NVARCHAR(MAX) NULL,
+    CreatedAt           DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO
