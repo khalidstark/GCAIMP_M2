@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { component5Api, problemOf, ROLES, type Session } from '../api/component5';
 import type { TabKey } from '../App';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon } from '../components/Icon';
+import { Kpi } from '../components/Kpi';
 import { Notice, type NoticeState } from '../components/Notice';
+import type { CurriculumViewKey } from '../lib/curriculumViews';
 import type { SqlRow } from '../types/gcaimp';
+
+type Navigate = (tab: TabKey, view?: CurriculumViewKey) => void;
 
 interface Props {
   session: Session;
-  onNavigate: (tab: TabKey) => void;
+  onNavigate: Navigate;
   onCountChange: () => void;
 }
 
@@ -71,8 +75,8 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
           </label>
         </div>
 
-        {semesterId !== null && isManagement && <UniversityDashboard semesterId={semesterId} replay={replay} />}
-        {semesterId !== null && !isManagement && <FacultyDashboard semesterId={semesterId} replay={replay} />}
+        {semesterId !== null && isManagement && <UniversityDashboard semesterId={semesterId} replay={replay} onNavigate={onNavigate} />}
+        {semesterId !== null && !isManagement && <FacultyDashboard semesterId={semesterId} replay={replay} onNavigate={onNavigate} />}
       </div>
 
       <aside className="dash-side">
@@ -232,48 +236,9 @@ function FullReport({ open, semesterId, semesterLabel, isManagement, onClose }: 
   );
 }
 
-/* ---------- Small animated building blocks ---------- */
-
-function CountUp({ value, decimals = 0, suffix = '' }: { value: number; decimals?: number; suffix?: string }) {
-  const [shown, setShown] = useState(0);
-
-  useEffect(() => {
-    let frame = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 900);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setShown(value * eased);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
-
-  return <>{shown.toFixed(decimals)}{suffix}</>;
-}
-
-function Kpi({ label, value, suffix, icon, tone, fill, hint, index }: {
-  label: string; value: number | null; suffix?: string; icon: IconName; tone: 'amber' | 'lav' | 'red' | 'green'; fill: number; hint: string; index: number;
-}) {
-  return (
-    <div className={`kpi-card tone-${tone}`} style={{ '--i': index } as CSSProperties}>
-      <div className="kpi-top">
-        <span className="kpi-tile"><Icon name={icon} size={24} stroke={1.8} /></span>
-        <div>
-          <span className="kpi-label">{label}</span>
-          <strong className="kpi-num">{value === null ? '—' : <CountUp value={value} suffix={suffix} />}</strong>
-        </div>
-      </div>
-      <span className="meter"><span style={{ '--w': `${Math.max(4, Math.min(100, fill))}%` } as CSSProperties} /></span>
-      <span className="kpi-hint">{hint}</span>
-    </div>
-  );
-}
-
 /* ---------- University Management ---------- */
 
-function UniversityDashboard({ semesterId, replay }: { semesterId: number; replay: number }) {
+function UniversityDashboard({ semesterId, replay, onNavigate }: { semesterId: number; replay: number; onNavigate: Navigate }) {
   const [rows, setRows] = useState<SqlRow[]>([]);
   const [notice, setNotice] = useState<NoticeState>(null);
 
@@ -294,7 +259,7 @@ function UniversityDashboard({ semesterId, replay }: { semesterId: number; repla
       <div className="kpi-row" key={`${semesterId}-${replay}`}>
         <Kpi index={0} label="Initiatives" value={total} icon="layers" tone="amber" fill={100} hint="Across all faculties" />
         <Kpi index={1} label="Waiting for approval" value={sum('PendingApproval')} icon="clock" tone="lav" fill={share(sum('PendingApproval'))} hint="Pending a dean's decision" />
-        <Kpi index={2} label="Escalated to you" value={sum('Escalated')} icon="alert" tone="red" fill={share(sum('Escalated'))} hint="Need a university decision" />
+        <Kpi index={2} label="Escalated to you" value={sum('Escalated')} icon="alert" tone="red" fill={share(sum('Escalated'))} hint="Need a university decision" onSelect={() => onNavigate('curriculum', 'escalations')} />
       </div>
 
       <div className="section-head"><h3>Initiatives by faculty</h3></div>
@@ -404,7 +369,7 @@ function TopToolCard() {
 
 /* ---------- Dean ---------- */
 
-function FacultyDashboard({ semesterId, replay }: { semesterId: number; replay: number }) {
+function FacultyDashboard({ semesterId, replay, onNavigate }: { semesterId: number; replay: number; onNavigate: Navigate }) {
   const [data, setData] = useState<SqlRow | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
 
@@ -423,7 +388,7 @@ function FacultyDashboard({ semesterId, replay }: { semesterId: number; replay: 
       {data && (
         <div className="kpi-row four" key={`${semesterId}-${replay}`}>
           <Kpi index={0} label="Active initiatives" value={num(data.ActiveInitiatives)} icon="layers" tone="amber" fill={num(data.ActiveInitiatives) * 20} hint="Approved or in progress" />
-          <Kpi index={1} label="Pending approvals" value={num(data.PendingApprovals)} icon="clock" tone="lav" fill={num(data.PendingApprovals) * 15} hint="Waiting for your decision" />
+          <Kpi index={1} label="Pending approvals" value={num(data.PendingApprovals)} icon="clock" tone="lav" fill={num(data.PendingApprovals) * 15} hint="Waiting for your decision" onSelect={() => onNavigate('curriculum', 'approvals')} />
           <Kpi index={2} label="Overdue milestones" value={num(data.OverdueMilestones)} icon="alert" tone="red" fill={num(data.OverdueMilestones) * 20} hint="Past due, not completed" />
           <Kpi index={3} label="Met target" value={met} suffix="%" icon="target" tone="green" fill={met ?? 0} hint="ILO assessments on target" />
         </div>

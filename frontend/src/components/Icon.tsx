@@ -1,4 +1,4 @@
-const PATHS: Record<string, string> = {
+const PATHS = {
   home: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 22V12h6v10',
   bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.94 1.94 0 0 0 3.4 0',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4',
@@ -20,7 +20,12 @@ const PATHS: Record<string, string> = {
   target: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
   plus: 'M5 12h14 M12 5v14',
   send: 'M22 2L11 13 M22 2l-7 20-4-9-9-4 20-7z',
-};
+  edit: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  x: 'M18 6L6 18 M6 6l12 12',
+  compare: 'M7 16l-4-4 4-4 M3 12h13 M17 8l4 4-4 4 M21 12H8',
+  undo: 'M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6',
+} satisfies Record<string, string>;
 
 export type IconName = keyof typeof PATHS;
 
