@@ -44,3 +44,11 @@ public sealed record UploadEvidenceRequest(
     int? MilestoneSeqNo,
     [MaxLength(1000)] string? Url,
     IFormFile? File);
+
+/// <summary>
+/// Body of POST /api/innovation/initiatives/{id}/decide (dean only).
+/// Decision is Approved, Rejected, Returned or Escalated.
+/// </summary>
+public sealed record InitiativeDecisionRequest(
+    [Required, MaxLength(50)] string Decision,
+    [MaxLength(1000)] string? Comments);

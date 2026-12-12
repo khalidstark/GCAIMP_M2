@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
 using Gcaimp.Api.Models;
+using Gcaimp.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -16,7 +17,10 @@ namespace Gcaimp.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
-public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebHostEnvironment environment) : ControllerBase
+public sealed partial class InnovationController(
+    ISqlExecutor sqlExecutor,
+    IWebHostEnvironment environment,
+    NotificationService notificationService) : ControllerBase
 {
     private const long MaxEvidenceBytes = 10 * 1024 * 1024;
 
@@ -559,6 +563,127 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebH
         }
 
         return Ok(new { initiativeId, message = result.Messages.LastOrDefault() ?? "Initiative sent to the dean for approval." });
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Dean decisions (spec: Initiatives f)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>The initiatives of the dean's faculty that wait for the dean's decision.</summary>
+    [Authorize(Roles = AppRoles.Dean)]
+    [HttpGet("approvals/pending")]
+    public async Task<IActionResult> GetPendingInitiatives(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var deanId))
+        {
+            return Unauthorized();
+        }
+
+        // ViewFacultyPendingApprovals lists proposals too; those are decided in Curriculum (Component 3).
+        var rows = await sqlExecutor.QueryAsync(
+            """
+            SELECT p.ItemID AS InitiativeID,
+                   p.Title,
+                   p.Submitter,
+                   p.SubmissionDate AS RegistrationDate,
+                   i.CourseCode,
+                   c.Title AS CourseTitle,
+                   i.SectionID,
+                   s.Name + ' ' + s.AcademicYear AS Semester,
+                   dbo.CalculateInitiativeCompletion(p.ItemID) AS CompletionPct
+            FROM dbo.ViewFacultyPendingApprovals(@DeanID) p
+            JOIN dbo.Innovation_Initiative i ON i.InitiativeID = p.ItemID
+            JOIN dbo.Course c ON c.CourseCode = i.CourseCode
+            JOIN dbo.Semester s ON s.SemesterID = i.SemesterID
+            WHERE p.ItemType = 'Initiative'
+            ORDER BY p.SubmissionDate DESC, p.ItemID DESC
+            """,
+            [new SqlParameter("@DeanID", deanId)],
+            cancellationToken: cancellationToken);
+
+        return Ok(rows);
+    }
+
+    /// <summary>
+    /// Records the dean's decision on a pending initiative. Approved, Rejected and Returned go
+    /// through DecideOnInitiative; Escalated goes through EscalateToUniversity, which hands the
+    /// initiative to University Management. Either way the submitter is then notified.
+    /// </summary>
+    [Authorize(Roles = AppRoles.Dean)]
+    [HttpPost("initiatives/{initiativeId:int}/decide")]
+    public async Task<IActionResult> DecideOnInitiative(
+        int initiativeId,
+        [FromBody] InitiativeDecisionRequest request,
+        CancellationToken cancellationToken)
+    {
+        const string failure = "Decision not recorded.";
+
+        if (!TryGetCurrentMemberId(out var deanId))
+        {
+            return Unauthorized();
+        }
+
+        var decision = request.Decision.Trim();
+        if (decision is not ("Approved" or "Rejected" or "Returned" or "Escalated"))
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                $"'{decision}' is not a decision.",
+                "Choose Approved, Rejected, Returned or Escalated."));
+        }
+
+        // Both procedures check that the caller is the dean of the initiative's faculty and that
+        // the initiative is Pending Approval.
+        var result = decision == "Escalated"
+            ? await sqlExecutor.ExecuteWithResultAsync(
+                "dbo.EscalateToUniversity",
+                [
+                    new SqlParameter("@InitiativeID", initiativeId),
+                    new SqlParameter("@DeanID", deanId),
+                    new SqlParameter("@Comments", ToDbNull(request.Comments))
+                ],
+                CommandType.StoredProcedure,
+                cancellationToken)
+            : await sqlExecutor.ExecuteWithResultAsync(
+                "dbo.DecideOnInitiative",
+                [
+                    new SqlParameter("@InitiativeID", initiativeId),
+                    new SqlParameter("@DeanID", deanId),
+                    new SqlParameter("@Decision", decision),
+                    new SqlParameter("@Comments", ToDbNull(request.Comments))
+                ],
+                CommandType.StoredProcedure,
+                cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                result.ErrorMessage,
+                "Refresh the list: only initiatives of your faculty that are still Pending Approval can be decided."));
+        }
+
+        // Component 5 (Notifications a): tell the submitter. The decision is already saved, so a
+        // failed notification is reported in the reply instead of undoing the decision.
+        var notified = false;
+        try
+        {
+            var notification = await notificationService.NotifyDecisionAsync("Initiative", initiativeId, decision, cancellationToken);
+            notified = notification is { ErrorMessage: null };
+        }
+        catch (SqlException)
+        {
+            notified = false;
+        }
+
+        var message = result.Messages.LastOrDefault() ?? $"Initiative {initiativeId} was {decision}.";
+        return Ok(new
+        {
+            initiativeId,
+            decision,
+            notified,
+            message = notified ? $"{message} The submitter was notified." : message
+        });
     }
 
     // ---------------------------------------------------------------------------------------------

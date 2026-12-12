@@ -1,10 +1,13 @@
 import type {
+  DecisionRecorded,
   EvidenceUploaded,
+  InitiativeDecision,
   InitiativeDetail,
   InitiativeRegistered,
   MilestoneAdded,
   MyInitiativeRow,
   MyOfferingRow,
+  PendingInitiativeRow,
   SemesterRow,
   ToolRow,
 } from '../types/component4';
@@ -80,6 +83,11 @@ export const component4Api = {
   // Approval
   requestApproval: (initiativeId: number) =>
     send<Message>(`/innovation/initiatives/${initiativeId}/request-approval`, 'POST', {}),
+
+  // Dean decisions
+  pendingInitiatives: () => send<PendingInitiativeRow[]>('/innovation/approvals/pending'),
+  decide: (initiativeId: number, decision: InitiativeDecision, comments: string | null) =>
+    send<DecisionRecorded>(`/innovation/initiatives/${initiativeId}/decide`, 'POST', { decision, comments }),
 
   // Evidence (sent as a form, because it can carry a file)
   uploadEvidence: (initiativeId: number, upload: EvidenceUpload) =>

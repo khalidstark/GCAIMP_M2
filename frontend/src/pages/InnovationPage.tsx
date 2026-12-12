@@ -4,6 +4,7 @@ import type { Session } from '../api/component5';
 import { useLoad } from '../lib/useLoad';
 import { INNOVATION_VIEW_LABELS, visibleInnovationViews, type InnovationViewKey } from '../lib/innovationViews';
 import { PageHead } from './curriculum/PageHead';
+import { InitiativeApprovalsView } from './innovation/InitiativeApprovalsView';
 import { MyInitiativesView } from './innovation/MyInitiativesView';
 import '../component4.css';
 
@@ -49,12 +50,7 @@ export function InnovationPage({ session }: Props) {
 
       <div role="tabpanel" key={current}>
         {current === 'my-initiatives' && <MyInitiativesView />}
-        {current === 'approvals' && (
-          <Placeholder
-            title="Initiative approvals"
-            text="Approve, reject or return initiatives from your faculty, or escalate them to University Management."
-          />
-        )}
+        {current === 'approvals' && <InitiativeApprovalsView />}
         {current === 'training' && <TrainingToolsPreview />}
         {current === 'schedule-training' && (
           <Placeholder title="Schedule training" text="Schedule a training session for one of the university's tools." />

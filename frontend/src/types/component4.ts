@@ -147,3 +147,28 @@ export interface EvidenceUploaded {
   filePathOrUrl: string;
   message: string;
 }
+
+/** The four decisions a dean can take on a pending initiative. */
+export type InitiativeDecision = 'Approved' | 'Rejected' | 'Returned' | 'Escalated';
+
+/** GET /api/innovation/approvals/pending → dbo.ViewFacultyPendingApprovals (initiatives only) */
+export interface PendingInitiativeRow {
+  InitiativeID: number;
+  Title: string;
+  Submitter: string;
+  RegistrationDate: string;
+  CourseCode: string;
+  CourseTitle: string;
+  SectionID: string;
+  Semester: string;
+  CompletionPct: number | null;
+}
+
+/** POST /api/innovation/initiatives/{id}/decide */
+export interface DecisionRecorded {
+  initiativeId: number;
+  decision: InitiativeDecision;
+  /** False when the decision was saved but the submitter's notification could not be sent. */
+  notified: boolean;
+  message: string;
+}
