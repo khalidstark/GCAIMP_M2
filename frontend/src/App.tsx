@@ -136,7 +136,7 @@ export default function App() {
           {activeTab === 'members' && <MembersPage />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
           {activeTab === 'offerings' && <OfferingsPage />}
-          {activeTab === 'innovation' && <InnovationPage />}
+          {activeTab === 'innovation' && <InnovationPage session={session} />}
           {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
           {activeTab === 'dashboards' && session && (
