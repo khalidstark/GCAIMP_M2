@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 
 interface SqlDataPanelProps {
   title: string;
+  /** Kept so callers can document the endpoint; not shown on screen. */
   endpointLabel: string;
   loader: () => Promise<SqlRow[]>;
 }
@@ -48,7 +49,7 @@ function visibleColumns(rows: SqlRow[]) {
   return shown.length > 0 ? shown : all;
 }
 
-export function SqlDataPanel({ title, endpointLabel, loader }: SqlDataPanelProps) {
+export function SqlDataPanel({ title, loader }: SqlDataPanelProps) {
   const [state, setState] = useState<PanelState>({ loader, rows: [], error: null, done: false });
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<{ col: string; dir: 1 | -1 } | null>(null);
@@ -97,7 +98,6 @@ export function SqlDataPanel({ title, endpointLabel, loader }: SqlDataPanelProps
       <div className="panel-header">
         <div>
           <h3>{title}</h3>
-          <span className="source-chip" title={endpointLabel}><i />Live from the database</span>
         </div>
         <div className="data-tools">
           {rows.length > 5 && (

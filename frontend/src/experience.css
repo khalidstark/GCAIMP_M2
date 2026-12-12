@@ -154,8 +154,6 @@ svg.motif { fill: none; stroke: rgba(255, 255, 255, 0.3); stroke-width: 1.6; }
 .motif.m-shield svg path { stroke-dasharray: 120; stroke-dashoffset: 120; animation: draw 1.6s var(--smooth) 0.3s forwards; }
 
 /* ---------- Living tables ---------- */
-.source-chip { display: inline-flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 12px; color: var(--muted); cursor: help; }
-.source-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(34, 176, 125, 0.6); animation: live 2s ease-out infinite; }
 @keyframes live { to { box-shadow: 0 0 0 8px rgba(34, 176, 125, 0); } }
 .data-tools { display: flex; align-items: center; gap: 12px; }
 .data-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 18px; background: #f4f4f7; color: var(--muted); border: 1px solid transparent; transition: border-color 0.25s ease, background 0.25s ease, width 0.35s var(--smooth); width: 160px; }
