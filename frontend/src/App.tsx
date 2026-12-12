@@ -184,7 +184,7 @@ export default function App() {
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
           {activeTab === 'offerings' && <OfferingsPage />}
           {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
-          {activeTab === 'innovation' && <InnovationPage />}
+          {activeTab === 'innovation' && <InnovationPage session={session} />}
           {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
           {activeTab === 'dashboards' && session && (

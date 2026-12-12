@@ -1,0 +1,11 @@
+/* Component 4 (Innovation Initiatives & Training). Everything else reuses the shared styles. */
+
+/* A row of radio buttons or a checkbox inside a .form-grid, such as "Upload a file / Paste a link"
+   in the evidence form and "Online / In person" in the schedule-training form. */
+.choice-group { border: 0; padding: 0; margin: 0; min-width: 0; }
+.choice-group legend { padding: 0; margin-bottom: 0.35rem; font-weight: 600; }
+.choice-options { display: flex; flex-wrap: wrap; gap: 1.4rem; }
+.form-grid .choice-options label,
+.form-grid label.choice-check { flex-direction: row; align-items: center; gap: 0.45rem; color: var(--text); font-weight: 500; cursor: pointer; }
+.form-grid .choice-options input,
+.form-grid .choice-check input { padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--lav-strong); }
