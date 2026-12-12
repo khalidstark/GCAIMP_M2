@@ -20,9 +20,37 @@ export class ApiError extends Error {
 export interface Session {
   memberId: number;
   fullName: string;
+  universityIdNo: string;
   email: string;
+  phone: string | null;
+  academicRank: string | null;
+  employmentStatus: string | null;
+  accountStatus: string;
+  facultyId: number | null;
   roles: string[];
   facultyName: string | null;
+  profilePictureUrl: string | null;
+}
+
+export interface MemberSummary {
+  memberId: number;
+  fullName: string;
+  universityIdNo: string;
+  email: string;
+  phone: string | null;
+  academicRank: string | null;
+  employmentStatus: string | null;
+  accountStatus: string;
+  facultyId: number | null;
+  facultyName: string | null;
+  profilePictureUrl: string | null;
+  roles: string[];
+}
+
+export interface MemberProfile extends MemberSummary {
+  adminLevel: string | null;
+  accessScopes: string[];
+  deanOfFaculties: string[];
 }
 
 export const ROLES = {
@@ -34,7 +62,7 @@ export const ROLES = {
   reviewer: 'Curriculum Reviewer',
 } as const;
 
-async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
     credentials: 'include',
@@ -42,6 +70,21 @@ async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new ApiError(toProblem(response.status, data));
+  }
+
+  return data as T;
+}
+
+export async function sendFormData<T>(path: string, body: FormData): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    body,
+  });
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -79,6 +122,46 @@ type Message = { message: string };
 
 export const component5Api = {
   me: () => send<Session>('/auth/me'),
+  login: (body: { email: string; password: string }) => send<Session>('/auth/login', 'POST', body),
+  registerAdmin: (body: {
+    fullName: string;
+    universityIDNo: string;
+    email: string;
+    password: string;
+    phone: string | null;
+    academicRank: string | null;
+    employmentStatus: string | null;
+    facultyID: number | null;
+    adminLevel: string;
+  }) => send<Session>('/auth/register-admin', 'POST', body),
+  logout: () => send<{ message: string }>('/auth/logout', 'POST'),
+  myProfile: () => send<MemberProfile>('/members/me/profile'),
+  uploadProfilePicture: (file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return sendFormData<{ profilePictureUrl: string }>('/auth/profile-picture', body);
+  },
+  members: () => send<MemberSummary[]>('/members'),
+  member: (memberId: number) => send<MemberProfile>(`/members/${memberId}`),
+  faculties: () => send<{ FacultyID: number; Name: string }[]>('/members/faculties'),
+  instructors: () => send<{ MemberID: number; FullName: string }[]>('/members/instructors'),
+  addMember: (body: {
+    fullName: string;
+    universityIDNo: string;
+    email: string;
+    phone: string | null;
+    academicRank: string | null;
+    employmentStatus: string | null;
+    accountStatus: string;
+    facultyID: number | null;
+    password: string;
+  }) => send<{ memberId: number; message: string }>('/members', 'POST', body),
+  updateAccountStatus: (memberId: number, accountStatus: string) =>
+    send<{ memberId: number; accountStatus: string; message: string }>(`/members/${memberId}/status`, 'PATCH', { accountStatus }),
+  assignInstructor: (memberId: number, body: { researchArea: string | null; officeLocation: string | null; teachingLoad: number | null }) =>
+    send<{ memberId: number; role: string; message: string }>(`/members/${memberId}/roles/instructor`, 'POST', body),
+  assignTa: (memberId: number, body: { assistantLevel: string | null; supervisorID: number }) =>
+    send<{ memberId: number; role: string; message: string }>(`/members/${memberId}/roles/ta`, 'POST', body),
 
   notifications: (unreadOnly: boolean) => send<SqlRow[]>(`/notifications?unreadOnly=${unreadOnly}`),
   unreadCount: () => send<{ unreadCount: number }>('/notifications/unread-count'),

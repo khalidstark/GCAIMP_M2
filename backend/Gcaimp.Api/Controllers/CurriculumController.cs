@@ -24,6 +24,7 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         return Ok(rows);
     }
 
+    [Authorize(Roles = AppRoles.SystemAdmin)]
     [HttpPost("programs")]
     public async Task<IActionResult> AddProgram(
         [FromBody] AddProgramRequest request,
@@ -87,6 +88,7 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         return Ok(rows);
     }
 
+    [Authorize(Roles = AppRoles.SystemAdmin)]
     [HttpPost("courses")]
     public async Task<IActionResult> AddCourse(
         [FromBody] AddCourseRequest request,
@@ -129,12 +131,25 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         return result.ToActionResult(this);
     }
 
+    // Instructors see the approval history of their own proposals only.
+    [Authorize(Roles = AppRoles.AcademicInstructor)]
     [HttpGet("courses/{courseCode}/proposal-history")]
     public async Task<IActionResult> GetCourseProposalHistory(string courseCode, CancellationToken cancellationToken)
     {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
         var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.ViewCourseProposalHistory(@CourseCode) ORDER BY SubmissionDate DESC, ProposalID DESC",
-            [new SqlParameter("@CourseCode", courseCode.Trim())],
+            """
+            SELECT h.*
+            FROM dbo.ViewCourseProposalHistory(@CourseCode) h
+            JOIN dbo.Modification_Proposal mp ON mp.ProposalID = h.ProposalID
+            WHERE mp.ProposerID = @MemberID
+            ORDER BY h.SubmissionDate DESC, h.ProposalID DESC
+            """,
+            [new SqlParameter("@CourseCode", courseCode.Trim()), new SqlParameter("@MemberID", memberId)],
             cancellationToken: cancellationToken);
         return Ok(rows);
     }
