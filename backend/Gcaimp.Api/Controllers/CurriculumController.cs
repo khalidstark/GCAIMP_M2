@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
 using Gcaimp.Api.Models;
+using Gcaimp.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -45,24 +46,26 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         return Created(string.Empty, new { request.Name, request.FacultyID });
     }
 
+    [Authorize(Roles = AppRoles.CurriculumReviewer)]
     [HttpGet("programs/{programId:int}/map")]
-    public async Task<IActionResult> GetProgramMap(int programId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetProgramMap(
+        int programId,
+        [FromServices] OutcomeService outcomeService,
+        CancellationToken cancellationToken)
     {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.ViewProgramCurriculumMap(@ProgramID)",
-            [new SqlParameter("@ProgramID", programId)],
-            cancellationToken: cancellationToken);
-        return Ok(rows);
+        var result = await outcomeService.GetProgramCurriculumMapAsync(programId, cancellationToken);
+        return result.ToActionResult(this);
     }
 
+    [Authorize(Roles = AppRoles.CurriculumReviewer)]
     [HttpGet("programs/{programId:int}/plo-coverage")]
-    public async Task<IActionResult> GetPloCoverage(int programId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetPloCoverage(
+        int programId,
+        [FromServices] OutcomeService outcomeService,
+        CancellationToken cancellationToken)
     {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.GetPLOCoverageSummary(@ProgramID)",
-            [new SqlParameter("@ProgramID", programId)],
-            cancellationToken: cancellationToken);
-        return Ok(rows);
+        var result = await outcomeService.GetPloCoverageSummaryAsync(programId, cancellationToken);
+        return result.ToActionResult(this);
     }
 
     [Authorize(Roles = AppRoles.CurriculumReviewer)]
@@ -111,14 +114,21 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         return Created(string.Empty, new { request.CourseCode, request.Title });
     }
 
+    [Authorize(Roles = $"{AppRoles.AcademicInstructor},{AppRoles.CurriculumReviewer}")]
     [HttpGet("courses/{courseCode}/ilos")]
-    public async Task<IActionResult> GetCourseIlos(string courseCode, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetCourseIlos(
+        string courseCode,
+        [FromServices] OutcomeService outcomeService,
+        CancellationToken cancellationToken)
     {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.ViewCourseILOs(@CourseCode)",
-            [new SqlParameter("@CourseCode", courseCode)],
-            cancellationToken: cancellationToken);
-        return Ok(rows);
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var isReviewer = User.IsInRole(AppRoles.CurriculumReviewer);
+        var result = await outcomeService.GetCourseIlosAsync(courseCode, memberId, isReviewer, cancellationToken);
+        return result.ToActionResult(this);
     }
 
     // Instructors see the approval history of their own proposals only.

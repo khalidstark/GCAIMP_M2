@@ -26,6 +26,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ISqlExecutor, SqlExecutor>();
 builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<NotificationService>();
+builder.Services.AddSingleton<OutcomeService>();
 builder.Services.AddHostedService<AuthSeedHostedService>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
