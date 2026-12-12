@@ -11,6 +11,7 @@ import { CurriculumPage } from './pages/CurriculumPage';
 import { InnovationPage } from './pages/InnovationPage';
 import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
+import { OutcomesPage } from './pages/OutcomesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import type { CurriculumViewKey } from './lib/curriculumViews';
 import { visibleTabKeys } from './lib/roleAccess';
@@ -19,7 +20,7 @@ import './component5.css';
 import './component3.css';
 import './general.css';
 
-export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
+export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
 interface Tab {
   key: TabKey;
@@ -92,7 +93,9 @@ export default function App() {
 
   const roles = session?.roles ?? [];
   const visibleTabs = visibleTabKeys(roles);
+  const canAccessOutcomes = visibleTabs.includes('outcomes');
   const tabs: Tab[] = TABS.filter((tab) => visibleTabs.includes(tab.key));
+  if (canAccessOutcomes) tabs.push({ key: 'outcomes', label: 'Outcomes', icon: 'target' });
   if (visibleTabs.includes('dashboards')) tabs.push({ key: 'dashboards', label: 'Dashboard', icon: 'home' });
   if (visibleTabs.includes('notifications')) tabs.push({ key: 'notifications', label: 'Notifications', icon: 'bell' });
   if (visibleTabs.includes('accreditation')) tabs.push({ key: 'accreditation', label: 'Accreditation', icon: 'shield' });
@@ -180,6 +183,7 @@ export default function App() {
           {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
           {activeTab === 'offerings' && <OfferingsPage />}
+          {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
           {activeTab === 'innovation' && <InnovationPage session={session} />}
           {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}

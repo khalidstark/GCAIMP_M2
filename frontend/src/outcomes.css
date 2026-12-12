@@ -1,0 +1,228 @@
+/* ===== Component 2: Learning Outcomes & Assessment ===== */
+.subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.subtab {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 0.48rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.25s var(--spring);
+}
+
+.subtab:hover {
+  color: var(--text);
+  border-color: var(--lav-strong);
+  transform: translateY(-1px);
+}
+
+.subtab.active {
+  background: var(--text);
+  border-color: var(--text);
+  color: #fff;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.btn-sm {
+  padding: 0.36rem 0.8rem;
+  font-size: 0.82rem;
+}
+
+.btn-approve {
+  background: var(--green-soft);
+  color: #11734f;
+  border-color: #9fe3c6;
+}
+
+.btn-approve:hover {
+  background: var(--green);
+  color: #fff;
+  border-color: var(--green);
+}
+
+.btn-reject {
+  background: var(--red-soft);
+  color: #a3321c;
+  border-color: #f6b8a8;
+}
+
+.btn-reject:hover {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red);
+}
+
+.status-pending {
+  background: var(--amber-soft);
+  color: #8a5a00;
+}
+
+.status-rejected,
+.status-not-met {
+  background: var(--red-soft);
+  color: #a3321c;
+}
+
+.status-met {
+  background: var(--green-soft);
+  color: #11734f;
+}
+
+.badge-point {
+  display: inline-block;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--lav-soft);
+  color: var(--accent);
+}
+
+.checkbox-field {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.55rem !important;
+  padding-top: 1.35rem;
+  color: var(--text) !important;
+}
+
+.checkbox-field input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.callout-warn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: #fff9ec;
+  border: 1px solid #f7d683;
+  color: #6b4500;
+  font-size: 0.9rem;
+  margin-top: 0.75rem;
+}
+
+.uncovered-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.uncovered-card {
+  padding: 0.8rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid #f6b8a8;
+  background: #fff7f5;
+}
+
+.uncovered-card strong {
+  display: block;
+  color: #a3321c;
+  margin-bottom: 0.2rem;
+}
+
+.uncovered-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.attainment-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 150px;
+}
+
+.attainment-cell .meter {
+  flex: 1;
+  min-width: 72px;
+}
+
+.attainment-pct {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 56px;
+  text-align: right;
+}
+
+.inline-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 240px;
+}
+
+.inline-editor input,
+.inline-editor textarea {
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #fbfbfe;
+}
+
+.inline-editor input:focus,
+.inline-editor textarea:focus {
+  outline: none;
+  border-color: var(--lav-strong);
+  background: #fff;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  align-items: flex-end;
+  margin-top: 0.75rem;
+}
+
+.filter-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 170px;
+}
+
+.filter-bar select,
+.filter-bar input {
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fbfbfe;
+}
+
+.statement-cell {
+  max-width: 320px;
+}
+
+.subnote {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
