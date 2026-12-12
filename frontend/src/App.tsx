@@ -8,11 +8,12 @@ import { CurriculumPage } from './pages/CurriculumPage';
 import { InnovationPage } from './pages/InnovationPage';
 import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
+import { OutcomesPage } from './pages/OutcomesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import './App.css';
 import './component5.css';
 
-export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
+export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
 interface Tab {
   key: TabKey;
@@ -58,9 +59,11 @@ export default function App() {
   }
 
   const roles = session?.roles ?? [];
+  const canAccessOutcomes = roles.includes(ROLES.instructor) || roles.includes(ROLES.reviewer);
   const tabs: Tab[] = [];
   if (roles.includes(ROLES.dean) || roles.includes(ROLES.management)) tabs.push({ key: 'dashboards', label: 'Dashboard', icon: 'home' });
   tabs.push(...TABS);
+  if (canAccessOutcomes) tabs.push({ key: 'outcomes', label: 'Outcomes', icon: 'target' });
   if (session) tabs.push({ key: 'notifications', label: 'Notifications', icon: 'bell' });
   if (roles.includes(ROLES.reviewer)) tabs.push({ key: 'accreditation', label: 'Accreditation', icon: 'shield' });
 
@@ -127,6 +130,7 @@ export default function App() {
           {activeTab === 'members' && <MembersPage />}
           {activeTab === 'curriculum' && <CurriculumPage />}
           {activeTab === 'offerings' && <OfferingsPage />}
+          {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
           {activeTab === 'innovation' && <InnovationPage />}
           {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
