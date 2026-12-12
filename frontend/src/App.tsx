@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { component5Api, ROLES, type Session } from './api/component5';
 import { Icon, type IconName } from './components/Icon';
+import { Notice, type NoticeState } from './components/Notice';
+import { problemOf } from './api/component5';
+import { AuthPage } from './pages/AuthPage';
 import { AccreditationPage } from './pages/AccreditationPage';
 import { DashboardsPage } from './pages/DashboardsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -10,9 +13,11 @@ import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
 import { OverviewPage } from './pages/OverviewPage';
 import type { CurriculumViewKey } from './lib/curriculumViews';
+import { visibleTabKeys } from './lib/roleAccess';
 import './App.css';
 import './component5.css';
 import './component3.css';
+import './general.css';
 
 export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
@@ -39,6 +44,8 @@ export default function App() {
   const [curriculumView, setCurriculumView] = useState<CurriculumViewKey | undefined>(undefined);
   const [session, setSession] = useState<Session | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [notice, setNotice] = useState<NoticeState>(null);
 
   /** Switches tab. A view name also opens that sub-tab of the Curriculum page. */
   function navigate(tab: TabKey, view?: CurriculumViewKey) {
@@ -51,29 +58,71 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     component5Api
       .me()
       .then((me) => {
+        if (!active) return;
         setSession(me);
         refreshUnread();
         if (me.roles.includes(ROLES.dean) || me.roles.includes(ROLES.management)) setActiveTab('dashboards');
       })
-      .catch(() => setSession(null));
+      .catch(() => {
+        if (active) setSession(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [refreshUnread]);
 
   async function signOut() {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
-    window.location.reload();
+    setNotice(null);
+    try {
+      await component5Api.logout();
+      setSession(null);
+      setActiveTab('overview');
+      setUnreadCount(0);
+    } catch (error) {
+      setNotice({ kind: 'error', problem: problemOf(error) });
+    }
   }
 
   const roles = session?.roles ?? [];
-  const tabs: Tab[] = [];
-  if (roles.includes(ROLES.dean) || roles.includes(ROLES.management)) tabs.push({ key: 'dashboards', label: 'Dashboard', icon: 'home' });
-  tabs.push(...TABS);
-  if (session) tabs.push({ key: 'notifications', label: 'Notifications', icon: 'bell' });
-  if (roles.includes(ROLES.reviewer)) tabs.push({ key: 'accreditation', label: 'Accreditation', icon: 'shield' });
+  const visibleTabs = visibleTabKeys(roles);
+  const tabs: Tab[] = TABS.filter((tab) => visibleTabs.includes(tab.key));
+  if (visibleTabs.includes('dashboards')) tabs.push({ key: 'dashboards', label: 'Dashboard', icon: 'home' });
+  if (visibleTabs.includes('notifications')) tabs.push({ key: 'notifications', label: 'Notifications', icon: 'bell' });
+  if (visibleTabs.includes('accreditation')) tabs.push({ key: 'accreditation', label: 'Accreditation', icon: 'shield' });
 
   const activeIndex = Math.max(0, tabs.findIndex((t) => t.key === activeTab));
+
+  if (authLoading) {
+    return <main className="general-auth-page"><p role="status">Checking your session…</p></main>;
+  }
+
+  if (!session) {
+    return <AuthPage onAuthenticated={(authenticatedSession) => {
+      setSession(authenticatedSession);
+      setActiveTab('overview');
+      refreshUnread();
+    }} />;
+  }
+
+  if (visibleTabs.length === 0) {
+    return (
+      <main className="general-auth-page">
+        <section className="general-auth-card">
+          <h1>Access unavailable</h1>
+          <p>Your account has no assigned application roles. Contact a System Admin to review your account.</p>
+          <button className="btn btn-secondary" type="button" onClick={signOut}>Sign out</button>
+          <Notice notice={notice} onClose={() => setNotice(null)} />
+        </section>
+      </main>
+    );
+  }
 
   return (
     <div className="shell">
@@ -99,12 +148,10 @@ export default function App() {
           ))}
         </nav>
 
-        {session && (
-          <button type="button" className="side-item side-bottom" onClick={signOut}>
-            <Icon name="logout" />
-            Sign out
-          </button>
-        )}
+        <button type="button" className="side-item side-bottom" onClick={signOut}>
+          <Icon name="logout" />
+          Sign out
+        </button>
       </aside>
 
       <div className="workspace">
@@ -114,26 +161,23 @@ export default function App() {
             <input placeholder="Search programs, proposals, members…" aria-label="Search" />
           </label>
 
-          {session ? (
-            <div className="topbar-user">
-              <button type="button" className="bell" aria-label="Open notifications" onClick={() => navigate('notifications')}>
-                <Icon name="bell" />
-                {unreadCount > 0 && <span className="bell-dot" />}
-              </button>
-              <span className="avatar">{initials(session.fullName)}</span>
-              <div>
-                <strong>{session.fullName}</strong>
-                <span>{session.roles[0]}</span>
-              </div>
+          <div className="topbar-user">
+            <button type="button" className="bell" aria-label="Open notifications" onClick={() => navigate('notifications')}>
+              <Icon name="bell" />
+              {unreadCount > 0 && <span className="bell-dot" />}
+            </button>
+            <span className="avatar">{initials(session.fullName)}</span>
+            <div>
+              <strong>{session.fullName}</strong>
+              <span>{session.roles[0]}</span>
             </div>
-          ) : (
-            <span className="muted small">Not signed in</span>
-          )}
+          </div>
         </header>
 
+        <Notice notice={notice} onClose={() => setNotice(null)} />
         <main className="page-enter" key={activeTab}>
           {activeTab === 'overview' && <OverviewPage />}
-          {activeTab === 'members' && <MembersPage />}
+          {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
           {activeTab === 'offerings' && <OfferingsPage />}
           {activeTab === 'innovation' && <InnovationPage />}

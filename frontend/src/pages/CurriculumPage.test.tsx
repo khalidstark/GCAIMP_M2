@@ -6,7 +6,20 @@ import type { CurriculumViewKey } from '../lib/curriculumViews';
 import { CurriculumPage } from './CurriculumPage';
 
 function session(roles: string[]): Session {
-  return { memberId: 1, fullName: 'Test Member', email: 'test.member@giu-uni.de', roles, facultyName: 'Engineering' };
+  return {
+    memberId: 1,
+    fullName: 'Test Member',
+    universityIdNo: 'GIU-0001',
+    email: 'test.member@giu-uni.de',
+    phone: null,
+    academicRank: null,
+    employmentStatus: null,
+    accountStatus: 'Active',
+    facultyId: 1,
+    roles,
+    facultyName: 'Engineering',
+    profilePictureUrl: null,
+  };
 }
 
 function tabNames() {
