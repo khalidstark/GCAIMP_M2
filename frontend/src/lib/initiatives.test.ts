@@ -4,6 +4,8 @@ import {
   evidenceHref,
   initiativeTone,
   milestoneChip,
+  sessionAction,
+  sessionPlace,
   todayIso,
   validateInitiative,
   validateEvidence,
@@ -160,5 +162,27 @@ describe('canRequestApproval', () => {
     ['Completed', false],
   ])('%s → %s', (status, expected) => {
     expect(canRequestApproval(status)).toBe(expected);
+  });
+});
+
+describe('sessionAction', () => {
+  it.each<[number, number, string]>([
+    [1, 0, 'registered'],
+    [1, 5, 'registered'],
+    [0, 0, 'full'],
+    [0, 3, 'register'],
+  ])('registered=%i, seats=%i → %s', (IsRegistered, RemainingSeats, action) => {
+    expect(sessionAction({ IsRegistered, RemainingSeats })).toBe(action);
+  });
+});
+
+describe('sessionPlace', () => {
+  it.each<[Parameters<typeof sessionPlace>[0], string]>([
+    [{ Mode: 'Online', Platform: 'Zoom', Venue: null, Campus: null }, 'Online · Zoom'],
+    [{ Mode: 'In Person', Platform: null, Venue: 'Lab B2.05', Campus: 'New Capital' }, 'Lab B2.05 · New Capital'],
+    [{ Mode: 'In Person', Platform: null, Venue: null, Campus: null }, 'In person'],
+    [{ Mode: null, Platform: null, Venue: null, Campus: null }, '—'],
+  ])('%o → %s', (row, text) => {
+    expect(sessionPlace(row)).toBe(text);
   });
 });

@@ -1,11 +1,10 @@
 import { useState, type CSSProperties } from 'react';
-import { component4Api } from '../api/component4';
 import type { Session } from '../api/component5';
-import { useLoad } from '../lib/useLoad';
 import { INNOVATION_VIEW_LABELS, visibleInnovationViews, type InnovationViewKey } from '../lib/innovationViews';
 import { PageHead } from './curriculum/PageHead';
 import { InitiativeApprovalsView } from './innovation/InitiativeApprovalsView';
 import { MyInitiativesView } from './innovation/MyInitiativesView';
+import { TrainingView } from './innovation/TrainingView';
 import '../component4.css';
 
 interface Props {
@@ -51,7 +50,7 @@ export function InnovationPage({ session }: Props) {
       <div role="tabpanel" key={current}>
         {current === 'my-initiatives' && <MyInitiativesView />}
         {current === 'approvals' && <InitiativeApprovalsView />}
-        {current === 'training' && <TrainingToolsPreview />}
+        {current === 'training' && <TrainingView />}
         {current === 'schedule-training' && (
           <Placeholder title="Schedule training" text="Schedule a training session for one of the university's tools." />
         )}
@@ -66,48 +65,6 @@ function Placeholder({ title, text }: { title: string; text: string }) {
     <div className="page-stack">
       <PageHead eyebrow="Innovation" title={title} text={text} />
       <p className="empty">This page is not built yet.</p>
-    </div>
-  );
-}
-
-/** Lists the tools so the Training tab is useful now; step 7 adds sessions and registration. */
-function TrainingToolsPreview() {
-  const { data: tools, error, loading } = useLoad(() => component4Api.tools(), []);
-
-  return (
-    <div className="page-stack">
-      <PageHead eyebrow="Innovation" title="Training" text="Tools you can be trained on." />
-      {loading && <p className="muted">Loading tools…</p>}
-      {error && (
-        <p className="error-text">
-          {error.message} {error.reason} {error.steps}
-        </p>
-      )}
-      {tools && tools.length === 0 && <p className="empty">No tools have been added yet.</p>}
-      {tools && tools.length > 0 && (
-        <section className="panel">
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Tool</th>
-                  <th>Category</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tools.map((tool) => (
-                  <tr key={tool.ToolID}>
-                    <td>{tool.Name}</td>
-                    <td>{tool.Category ?? '—'}</td>
-                    <td>{tool.Status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
     </div>
   );
 }

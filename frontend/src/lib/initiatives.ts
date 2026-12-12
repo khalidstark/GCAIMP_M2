@@ -1,5 +1,5 @@
 import type { ApiProblem } from '../api/component5';
-import type { InitiativeStatus, MilestoneRow } from '../types/component4';
+import type { InitiativeStatus, MilestoneRow, TrainingSessionRow } from '../types/component4';
 import type { StatusTone } from './proposalStatus';
 
 /** Mirrors the MaxLength attributes on RegisterInitiativeRequest (Component4Requests.cs). */
@@ -215,4 +215,18 @@ export function evidenceHref(filePathOrUrl: string): string | null {
   if (filePathOrUrl.startsWith('/uploads/')) return filePathOrUrl;
   if (/^https?:\/\//i.test(filePathOrUrl)) return filePathOrUrl;
   return null;
+}
+
+/** What a session row offers the member: a Register button, a "Registered" mark, or "Full". */
+export function sessionAction(row: Pick<TrainingSessionRow, 'IsRegistered' | 'RemainingSeats'>): 'registered' | 'full' | 'register' {
+  if (row.IsRegistered === 1) return 'registered';
+  if (row.RemainingSeats <= 0) return 'full';
+  return 'register';
+}
+
+/** "Zoom", "Lab B2.05 · New Administrative Capital", … — where the session takes place. */
+export function sessionPlace(row: Pick<TrainingSessionRow, 'Mode' | 'Platform' | 'Venue' | 'Campus'>): string {
+  if (row.Mode === 'Online') return row.Platform ? `Online · ${row.Platform}` : 'Online';
+  if (row.Mode === 'In Person') return [row.Venue, row.Campus].filter(Boolean).join(' · ') || 'In person';
+  return '—';
 }

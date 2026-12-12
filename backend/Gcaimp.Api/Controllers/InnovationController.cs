@@ -687,7 +687,7 @@ public sealed partial class InnovationController(
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Tools (used by the Training tab)
+    // Training: tools, upcoming sessions, registration (spec: Training b, c). Open to every member.
     // ---------------------------------------------------------------------------------------------
 
     [HttpGet("tools")]
@@ -697,6 +697,144 @@ public sealed partial class InnovationController(
             "SELECT ToolID, Name, Description, Category, Status FROM dbo.Tool ORDER BY ToolID",
             cancellationToken: cancellationToken);
         return Ok(rows);
+    }
+
+    /// <summary>
+    /// The upcoming sessions of one tool, from ViewAvailableTrainingSessions, with the session's
+    /// details and whether the signed-in member is registered. The meeting link of an online
+    /// session is only given to members registered for it.
+    /// </summary>
+    [HttpGet("tools/{toolId:int}/sessions")]
+    public async Task<IActionResult> GetToolSessions(int toolId, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var toolExists = await sqlExecutor.ExecuteScalarAsync<int?>(
+            "SELECT 1 FROM dbo.Tool WHERE ToolID = @ToolID",
+            [new SqlParameter("@ToolID", toolId)],
+            CommandType.Text,
+            cancellationToken);
+
+        if (toolExists is null)
+        {
+            return NotFound(new ApiErrorResponse(
+                "Tool not found.",
+                $"No tool exists with ID {toolId}.",
+                "Pick a tool from the list."));
+        }
+
+        var rows = await sqlExecutor.QueryAsync(
+            """
+            SELECT a.SessionID,
+                   a.Title,
+                   a.SessionDate,
+                   a.Mode,
+                   a.Trainer,
+                   a.RemainingSeats,
+                   ts.Topic,
+                   ts.DurationMinutes,
+                   ts.Capacity,
+                   o.Platform,
+                   CASE WHEN me.MemberID IS NOT NULL THEN o.MeetingLink END AS MeetingLink,
+                   p.Venue,
+                   p.Campus,
+                   CASE WHEN me.MemberID IS NOT NULL THEN 1 ELSE 0 END AS IsRegistered
+            FROM dbo.ViewAvailableTrainingSessions(@ToolID) a
+            JOIN dbo.Training_Session ts ON ts.SessionID = a.SessionID
+            LEFT JOIN dbo.Online_Training o ON o.SessionID = a.SessionID
+            LEFT JOIN dbo.In_Person_Training p ON p.SessionID = a.SessionID
+            LEFT JOIN dbo.Session_Attendance me ON me.SessionID = a.SessionID AND me.MemberID = @MemberID
+            ORDER BY a.SessionDate, a.SessionID
+            """,
+            [
+                new SqlParameter("@ToolID", toolId),
+                new SqlParameter("@MemberID", memberId)
+            ],
+            cancellationToken: cancellationToken);
+
+        return Ok(rows);
+    }
+
+    /// <summary>The signed-in member's training sessions, with whether each can still be cancelled.</summary>
+    [HttpGet("training/mine")]
+    public async Task<IActionResult> GetMyTraining(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        // CanCancel mirrors CancelTrainingRegistration: only a Scheduled session after today.
+        var rows = await sqlExecutor.QueryAsync(
+            """
+            SELECT h.*,
+                   CASE WHEN h.Status = 'Scheduled' AND h.SessionDate > CAST(GETDATE() AS DATE) THEN 1 ELSE 0 END AS CanCancel
+            FROM dbo.ViewMyTrainingHistory(@MemberID) h
+            ORDER BY h.SessionDate DESC, h.SessionID DESC
+            """,
+            [new SqlParameter("@MemberID", memberId)],
+            cancellationToken: cancellationToken);
+
+        return Ok(rows);
+    }
+
+    [HttpPost("training/sessions/{sessionId:int}/register")]
+    public async Task<IActionResult> RegisterForTraining(int sessionId, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.RegisterForTraining",
+            [
+                new SqlParameter("@SessionID", sessionId),
+                new SqlParameter("@MemberID", memberId)
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Registration failed.",
+                result.ErrorMessage,
+                "Refresh the sessions and pick an upcoming session that still has free seats."));
+        }
+
+        return Ok(new { sessionId, message = result.Messages.LastOrDefault() ?? "Registered for the session." });
+    }
+
+    [HttpDelete("training/sessions/{sessionId:int}/register")]
+    public async Task<IActionResult> CancelTrainingRegistration(int sessionId, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.CancelTrainingRegistration",
+            [
+                new SqlParameter("@SessionID", sessionId),
+                new SqlParameter("@MemberID", memberId)
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Registration not cancelled.",
+                result.ErrorMessage,
+                "Only a registration for a scheduled session after today can be cancelled."));
+        }
+
+        return Ok(new { sessionId, message = result.Messages.LastOrDefault() ?? "Registration cancelled." });
     }
 
     // ---------------------------------------------------------------------------------------------

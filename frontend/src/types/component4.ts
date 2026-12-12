@@ -172,3 +172,33 @@ export interface DecisionRecorded {
   notified: boolean;
   message: string;
 }
+
+/** GET /api/innovation/tools/{toolId}/sessions → dbo.ViewAvailableTrainingSessions + session details */
+export interface TrainingSessionRow {
+  SessionID: number;
+  Title: string;
+  SessionDate: string;
+  Mode: 'Online' | 'In Person' | null;
+  Trainer: string | null;
+  RemainingSeats: number;
+  Topic: string | null;
+  DurationMinutes: number | null;
+  Capacity: number;
+  Platform: string | null;
+  /** Only given to members registered for the session. */
+  MeetingLink: string | null;
+  Venue: string | null;
+  Campus: string | null;
+  IsRegistered: number;
+}
+
+/** GET /api/innovation/training/mine → dbo.ViewMyTrainingHistory */
+export interface MyTrainingRow {
+  SessionID: number;
+  Title: string;
+  ToolName: string;
+  SessionDate: string;
+  Mode: 'Online' | 'In Person' | null;
+  Status: 'Scheduled' | 'Completed' | 'Cancelled';
+  CanCancel: number;
+}

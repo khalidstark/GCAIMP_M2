@@ -5,11 +5,13 @@ import type {
   InitiativeDetail,
   InitiativeRegistered,
   MilestoneAdded,
+  MyTrainingRow,
   MyInitiativeRow,
   MyOfferingRow,
   PendingInitiativeRow,
   SemesterRow,
   ToolRow,
+  TrainingSessionRow,
 } from '../types/component4';
 import { send, sendFormData } from './component5';
 
@@ -88,6 +90,13 @@ export const component4Api = {
   pendingInitiatives: () => send<PendingInitiativeRow[]>('/innovation/approvals/pending'),
   decide: (initiativeId: number, decision: InitiativeDecision, comments: string | null) =>
     send<DecisionRecorded>(`/innovation/initiatives/${initiativeId}/decide`, 'POST', { decision, comments }),
+
+  // Training (every member)
+  toolSessions: (toolId: number) => send<TrainingSessionRow[]>(`/innovation/tools/${toolId}/sessions`),
+  myTraining: () => send<MyTrainingRow[]>('/innovation/training/mine'),
+  registerForSession: (sessionId: number) =>
+    send<Message>(`/innovation/training/sessions/${sessionId}/register`, 'POST', {}),
+  cancelRegistration: (sessionId: number) => send<Message>(`/innovation/training/sessions/${sessionId}/register`, 'DELETE'),
 
   // Evidence (sent as a form, because it can carry a file)
   uploadEvidence: (initiativeId: number, upload: EvidenceUpload) =>
