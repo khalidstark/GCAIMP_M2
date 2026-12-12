@@ -31,6 +31,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
       { EvidenceID: 4, Title: 'Lab survey', ArtifactType: 'Survey', MilestoneSeqNo: 2, MilestoneTitle: 'Pilot in one lab', UploadDate: '2026-11-02T00:00:00', FilePathOrURL: '/uploads/evidence/initiative-1-abc.pdf' },
       { EvidenceID: 3, Title: 'Odd stored value', ArtifactType: null, MilestoneSeqNo: null, MilestoneTitle: null, UploadDate: '2026-10-01T00:00:00', FilePathOrURL: 'javascript:alert(1)' },
     ],
+    latestDecision: null,
     completionPct: 50,
     canEdit: true,
     ...overrides,

@@ -77,6 +77,10 @@ export const component4Api = {
   completeMilestone: (initiativeId: number, seqNo: number) =>
     send<Message>(`/innovation/initiatives/${initiativeId}/milestones/${seqNo}/complete`, 'POST', {}),
 
+  // Approval
+  requestApproval: (initiativeId: number) =>
+    send<Message>(`/innovation/initiatives/${initiativeId}/request-approval`, 'POST', {}),
+
   // Evidence (sent as a form, because it can carry a file)
   uploadEvidence: (initiativeId: number, upload: EvidenceUpload) =>
     sendFormData<EvidenceUploaded>(`/innovation/initiatives/${initiativeId}/evidence`, evidenceForm(upload)),

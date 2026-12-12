@@ -27,6 +27,11 @@ export function initiativeTone(status: string): StatusTone {
   return STATUS_TONE[status as InitiativeStatus] ?? 'grey';
 }
 
+/** RequestInitiativeApproval only accepts these: a new initiative, or one the dean sent back. */
+export function canRequestApproval(status: string): boolean {
+  return status === 'Draft' || status === 'Returned';
+}
+
 /** What the instructor typed into the registration form, before it is sent. */
 export interface InitiativeDraft {
   semesterId: number | null;

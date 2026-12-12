@@ -110,12 +110,23 @@ export interface EvidenceRow {
   FilePathOrURL: string;
 }
 
+/** The most recent row of Approval_Record for an initiative. */
+export interface LatestDecision {
+  Decision: 'Approved' | 'Rejected' | 'Returned' | 'Escalated';
+  DecisionLevel: 'Dean' | 'University' | 'Reviewer';
+  DecisionDate: string;
+  Comments: string | null;
+  DeciderName: string;
+}
+
 /** GET /api/innovation/initiatives/{id} */
 export interface InitiativeDetail {
   initiative: InitiativeHeader;
   milestones: MilestoneRow[];
   /** Newest first. */
   evidence: EvidenceRow[];
+  /** Null until a dean (or University Management) has decided on it. */
+  latestDecision: LatestDecision | null;
   /** 0–100, from dbo.CalculateInitiativeCompletion. */
   completionPct: number;
   /** True when the signed-in member may add and complete milestones. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canRequestApproval,
   evidenceHref,
   initiativeTone,
   milestoneChip,
@@ -144,5 +145,20 @@ describe('evidenceHref', () => {
     ['C:\\files\\report.pdf', null],
   ])('%s becomes %s', (value, href) => {
     expect(evidenceHref(value)).toBe(href);
+  });
+});
+
+describe('canRequestApproval', () => {
+  it.each([
+    ['Draft', true],
+    ['Returned', true],
+    ['Pending Approval', false],
+    ['Approved', false],
+    ['Rejected', false],
+    ['Escalated', false],
+    ['In Progress', false],
+    ['Completed', false],
+  ])('%s → %s', (status, expected) => {
+    expect(canRequestApproval(status)).toBe(expected);
   });
 });

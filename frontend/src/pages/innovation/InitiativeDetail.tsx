@@ -6,19 +6,20 @@ import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/format';
 import { evidenceHref, initiativeTone, milestoneChip } from '../../lib/initiatives';
 import { useLoad } from '../../lib/useLoad';
+import { ApprovalPanel } from './ApprovalPanel';
 import { EvidenceForm } from './EvidenceForm';
 import { MilestoneForm } from './MilestoneForm';
 
 interface Props {
   initiativeId: number;
-  /** Called after a milestone or evidence changes, so the list can refresh its "% done". */
+  /** Called after anything changes, so the list can refresh its "% done" and status. */
   onChanged?: () => void;
 }
 
 /**
  * The opened view of one initiative: its facts, a progress bar, the milestone table and the
- * evidence list (spec: Initiatives b, c and e). Team instructors also get "Mark complete",
- * "Add milestone" and "Add evidence".
+ * evidence list, and the approval panel (spec: Initiatives b, c, d and e). Team instructors also
+ * get "Mark complete", "Add milestone", "Add evidence" and "Request dean approval".
  */
 export function InitiativeDetail({ initiativeId, onChanged }: Props) {
   const detail = useLoad(() => component4Api.initiative(initiativeId), [initiativeId]);
@@ -50,7 +51,7 @@ export function InitiativeDetail({ initiativeId, onChanged }: Props) {
     return <p className="muted">Loading the initiative…</p>;
   }
 
-  const { initiative, milestones, evidence, completionPct, canEdit } = detail.data;
+  const { initiative, milestones, evidence, latestDecision, completionPct, canEdit } = detail.data;
   const pct = Math.round(Number(completionPct));
   const done = milestones.filter((m) => m.Status === 'Completed').length;
 
@@ -96,6 +97,14 @@ export function InitiativeDetail({ initiativeId, onChanged }: Props) {
             ? 'No milestones yet.'
             : `${pct}% · ${done} of ${milestones.length} milestones completed`}
         </p>
+
+        <ApprovalPanel
+          initiative={initiative}
+          latestDecision={latestDecision}
+          canEdit={canEdit}
+          onNotice={setNotice}
+          onRequested={changed}
+        />
       </div>
 
       <div className="cur-detail-actions">

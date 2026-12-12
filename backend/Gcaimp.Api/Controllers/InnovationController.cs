@@ -219,7 +219,7 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebH
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// One initiative with its milestones, evidence and completion. Visible to its team (the submitter and
+    /// One initiative with its milestones, evidence, latest decision and completion. Visible to its team (the submitter and
     /// assigned members) and to the dean of its faculty. canEdit tells the page whether to show the
     /// milestone buttons: only an instructor on the team may change milestones.
     /// </summary>
@@ -284,6 +284,19 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebH
             [new SqlParameter("@InitiativeID", initiativeId)],
             cancellationToken: cancellationToken);
 
+        // The most recent decision on this initiative (dean or university), so a returned
+        // initiative shows why it came back. Null when nobody has decided yet.
+        var latestDecision = await sqlExecutor.QueryAsync(
+            """
+            SELECT TOP 1 ar.Decision, ar.DecisionLevel, ar.DecisionDate, ar.Comments, am.FullName AS DeciderName
+            FROM dbo.Approval_Record ar
+            JOIN dbo.Academic_Member am ON am.MemberID = ar.DeciderID
+            WHERE ar.InitiativeID = @InitiativeID
+            ORDER BY ar.DecisionDate DESC, ar.ApprovalID DESC
+            """,
+            [new SqlParameter("@InitiativeID", initiativeId)],
+            cancellationToken: cancellationToken);
+
         var completionPct = await sqlExecutor.ExecuteScalarAsync<decimal?>(
             "SELECT dbo.CalculateInitiativeCompletion(@InitiativeID)",
             [new SqlParameter("@InitiativeID", initiativeId)],
@@ -295,6 +308,7 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebH
             initiative = header[0],
             milestones,
             evidence,
+            latestDecision = latestDecision.Count > 0 ? latestDecision[0] : null,
             completionPct = completionPct ?? 0,
             canEdit = access.IsOnTeam && User.IsInRole(AppRoles.AcademicInstructor)
         });
@@ -503,6 +517,48 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebH
         int? evidenceId = match.Success ? int.Parse(match.Groups[1].Value) : null;
 
         return Created($"/api/innovation/initiatives/{initiativeId}", new { initiativeId, evidenceId, filePathOrUrl, message });
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Request approval (spec: Initiatives d)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Sends a Draft or Returned initiative to the dean of its faculty: RequestInitiativeApproval
+    /// moves it to "Pending Approval", where it appears in the dean's approvals list.
+    /// </summary>
+    [Authorize(Roles = AppRoles.AcademicInstructor)]
+    [HttpPost("initiatives/{initiativeId:int}/request-approval")]
+    public async Task<IActionResult> RequestApproval(int initiativeId, CancellationToken cancellationToken)
+    {
+        const string failure = "Approval not requested.";
+
+        var denied = await RequireTeamMemberAsync(initiativeId, failure, cancellationToken);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        TryGetCurrentMemberId(out var memberId);
+
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.RequestInitiativeApproval",
+            [
+                new SqlParameter("@InitiativeID", initiativeId),
+                new SqlParameter("@MemberID", memberId)
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                result.ErrorMessage,
+                "Only a Draft or Returned initiative can be sent. If it was returned, update it first, then request approval again."));
+        }
+
+        return Ok(new { initiativeId, message = result.Messages.LastOrDefault() ?? "Initiative sent to the dean for approval." });
     }
 
     // ---------------------------------------------------------------------------------------------
