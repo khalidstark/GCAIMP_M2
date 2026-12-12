@@ -838,6 +838,72 @@ public sealed partial class InnovationController(
     }
 
     // ---------------------------------------------------------------------------------------------
+    // Dean: schedule a training session (spec: Training a)
+    // ---------------------------------------------------------------------------------------------
+
+    [Authorize(Roles = AppRoles.Dean)]
+    [HttpPost("training/sessions")]
+    public async Task<IActionResult> ScheduleTrainingSession(
+        [FromBody] ScheduleTrainingRequest request,
+        CancellationToken cancellationToken)
+    {
+        const string failure = "Session not scheduled.";
+
+        var mode = request.Mode.Trim();
+        var online = mode == "Online";
+
+        // The meeting link is shown to registered members as a clickable link, so only web links are kept.
+        var meetingLink = string.IsNullOrWhiteSpace(request.MeetingLink) ? null : request.MeetingLink.Trim();
+        if (online && meetingLink is not null &&
+            !(Uri.TryCreate(meetingLink, UriKind.Absolute, out var uri) &&
+              (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)))
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                $"'{meetingLink}' is not a web link.",
+                "Paste the full meeting link, starting with https://, or leave it empty."));
+        }
+
+        // Only the fields of the chosen mode are sent, so stale values from the other mode are dropped.
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.ScheduleTrainingSession",
+            [
+                new SqlParameter("@ToolID", request.ToolID),
+                new SqlParameter("@Title", request.Title.Trim()),
+                new SqlParameter("@Topic", ToDbNull(request.Topic)),
+                new SqlParameter("@Description", ToDbNull(request.Description)),
+                new SqlParameter("@SessionDate", SqlDbType.Date) { Value = ToDbDate(request.SessionDate) },
+                new SqlParameter("@DurationMinutes", (object?)request.DurationMinutes ?? DBNull.Value),
+                new SqlParameter("@Trainer", ToDbNull(request.Trainer)),
+                new SqlParameter("@Capacity", request.Capacity),
+                new SqlParameter("@Mode", mode),
+                new SqlParameter("@Platform", online ? ToDbNull(request.Platform) : DBNull.Value),
+                new SqlParameter("@MeetingLink", online ? (object?)meetingLink ?? DBNull.Value : DBNull.Value),
+                new SqlParameter("@RecordingAvailable", online && request.RecordingAvailable),
+                new SqlParameter("@Venue", online ? DBNull.Value : ToDbNull(request.Venue)),
+                new SqlParameter("@Campus", online ? DBNull.Value : ToDbNull(request.Campus)),
+                new SqlParameter("@RequiredEquipment", online ? DBNull.Value : ToDbNull(request.RequiredEquipment))
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                result.ErrorMessage,
+                "Fix the field named in the reason and schedule the session again."));
+        }
+
+        // The procedure reports the new ID only in its message: "..., new SessionID 6."
+        var message = result.Messages.LastOrDefault() ?? "Training session scheduled.";
+        var match = NewSessionIdPattern().Match(message);
+        int? sessionId = match.Success ? int.Parse(match.Groups[1].Value) : null;
+
+        return Created($"/api/innovation/tools/{request.ToolID}/sessions", new { sessionId, toolId = request.ToolID, message });
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Older read-only endpoints. They show data owned by other components and are reviewed in step 9.
     // ---------------------------------------------------------------------------------------------
 
@@ -892,6 +958,9 @@ public sealed partial class InnovationController(
 
     [GeneratedRegex(@"EvidenceID\s+(\d+)")]
     private static partial Regex NewEvidenceIdPattern();
+
+    [GeneratedRegex(@"SessionID\s+(\d+)")]
+    private static partial Regex NewSessionIdPattern();
 
     /// <summary>Who an initiative belongs to, as far as access checks need to know.</summary>
     private sealed record InitiativeAccess(int? DeanId, bool IsOnTeam);

@@ -119,6 +119,14 @@ describe('TrainingView', () => {
     await waitFor(() => expect(screen.getByText('You have not registered for any training yet.')).toBeInTheDocument());
   });
 
+  it('opens on the tool it is given, for example after a dean schedules a session', async () => {
+    mockApi();
+    render(<TrainingView initialToolId={2} />);
+
+    expect(await screen.findByText(/No upcoming sessions for GitHub Copilot/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Tool')).toHaveValue('2');
+  });
+
   it('loads the sessions of another tool when it is chosen', async () => {
     mockApi();
     render(<TrainingView />);

@@ -66,9 +66,9 @@ export function EvidenceForm({ initiativeId, milestones, onNotice, onUploaded }:
 
   return (
     <form className="form-grid" onSubmit={submit} aria-label="Add evidence">
-      <fieldset className="span-all evidence-mode">
+      <fieldset className="span-all choice-group">
         <legend className="muted small">Evidence source</legend>
-        <div className="evidence-options">
+        <div className="choice-options">
           <label>
             <input type="radio" name={`evidence-mode-${initiativeId}`} checked={mode === 'file'} onChange={() => setMode('file')} />
             Upload a file

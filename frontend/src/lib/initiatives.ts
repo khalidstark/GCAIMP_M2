@@ -230,3 +230,59 @@ export function sessionPlace(row: Pick<TrainingSessionRow, 'Mode' | 'Platform' |
   if (row.Mode === 'In Person') return [row.Venue, row.Campus].filter(Boolean).join(' · ') || 'In person';
   return '—';
 }
+
+/** What the dean filled in on the schedule-training form (numbers stay text until they are checked). */
+export interface SessionDraft {
+  toolId: number | null;
+  title: string;
+  sessionDate: string;
+  durationMinutes: string;
+  capacity: string;
+  mode: 'Online' | 'In Person';
+  platform: string;
+  meetingLink: string;
+  venue: string;
+}
+
+/** Checks the schedule-training form before it is sent; ScheduleTrainingSession applies the same rules. */
+export function validateSession(draft: SessionDraft, today = todayIso()): ApiProblem | null {
+  const notScheduled = (reason: string, steps: string): ApiProblem => ({ message: 'Session not scheduled.', reason, steps });
+
+  if (draft.toolId === null) {
+    return notScheduled('No tool is selected.', 'Choose the tool this session trains people on.');
+  }
+  if (!draft.title.trim()) {
+    return notScheduled('The session title is empty.', 'Enter a title, for example "Copilot in Programming Labs".');
+  }
+  if (!draft.sessionDate) {
+    return notScheduled('The session has no date.', 'Pick the date of the session.');
+  }
+  if (draft.sessionDate < today) {
+    return notScheduled('The session date is in the past.', 'Pick today or a later date.');
+  }
+
+  const capacity = Number(draft.capacity);
+  if (!Number.isInteger(capacity) || capacity <= 0) {
+    return notScheduled('Capacity must be a whole number greater than zero.', 'Enter how many members can attend.');
+  }
+  if (draft.durationMinutes.trim()) {
+    const duration = Number(draft.durationMinutes);
+    if (!Number.isInteger(duration) || duration <= 0) {
+      return notScheduled('Duration must be a whole number of minutes greater than zero.', 'Fix the duration, or leave it empty.');
+    }
+  }
+
+  if (draft.mode === 'Online') {
+    if (!draft.platform.trim()) {
+      return notScheduled('An online session needs a platform.', 'Enter the platform, for example Zoom or Microsoft Teams.');
+    }
+    const link = draft.meetingLink.trim();
+    if (link && !/^https?:\/\/\S+$/i.test(link)) {
+      return notScheduled(`'${link}' is not a web link.`, 'Paste the full meeting link, starting with https://, or leave it empty.');
+    }
+  } else if (!draft.venue.trim()) {
+    return notScheduled('An in-person session needs a venue.', 'Enter the room or hall, for example Lab B2.05.');
+  }
+
+  return null;
+}

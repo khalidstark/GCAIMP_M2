@@ -10,8 +10,10 @@ import {
   validateInitiative,
   validateEvidence,
   validateMilestone,
+  validateSession,
   type EvidenceDraft,
   type InitiativeDraft,
+  type SessionDraft,
 } from './initiatives';
 
 const VALID: InitiativeDraft = {
@@ -184,5 +186,49 @@ describe('sessionPlace', () => {
     [{ Mode: null, Platform: null, Venue: null, Campus: null }, '—'],
   ])('%o → %s', (row, text) => {
     expect(sessionPlace(row)).toBe(text);
+  });
+});
+
+describe('validateSession', () => {
+  const ONLINE: SessionDraft = {
+    toolId: 1,
+    title: 'ChatGPT Edu Advanced',
+    sessionDate: '2027-01-10',
+    durationMinutes: '90',
+    capacity: '15',
+    mode: 'Online',
+    platform: 'Zoom',
+    meetingLink: '',
+    venue: '',
+  };
+  const IN_PERSON: SessionDraft = { ...ONLINE, mode: 'In Person', platform: '', venue: 'Lab B2.05' };
+
+  it('accepts a complete online session and a complete in-person session', () => {
+    expect(validateSession(ONLINE, TODAY)).toBeNull();
+    expect(validateSession(IN_PERSON, TODAY)).toBeNull();
+  });
+
+  it('allows a session today and an empty duration', () => {
+    expect(validateSession({ ...ONLINE, sessionDate: TODAY, durationMinutes: '' }, TODAY)).toBeNull();
+  });
+
+  it.each<[string, Partial<SessionDraft>, RegExp]>([
+    ['no tool', { toolId: null }, /No tool/],
+    ['no title', { title: ' ' }, /title is empty/],
+    ['no date', { sessionDate: '' }, /no date/],
+    ['a past date', { sessionDate: '2026-12-11' }, /in the past/],
+    ['zero capacity', { capacity: '0' }, /Capacity/],
+    ['a fractional capacity', { capacity: '2.5' }, /Capacity/],
+    ['a negative duration', { durationMinutes: '-5' }, /Duration/],
+    ['no platform', { platform: '' }, /needs a platform/],
+    ['a meeting link that is not a web link', { meetingLink: 'zoom.us/j/1' }, /not a web link/],
+  ])('refuses an online session with %s', (_name, change, reason) => {
+    const problem = validateSession({ ...ONLINE, ...change }, TODAY);
+    expect(problem?.message).toBe('Session not scheduled.');
+    expect(problem?.reason).toMatch(reason);
+  });
+
+  it('refuses an in-person session without a venue, whatever the platform says', () => {
+    expect(validateSession({ ...IN_PERSON, venue: '', platform: 'Zoom' }, TODAY)?.reason).toMatch(/needs a venue/);
   });
 });

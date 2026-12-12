@@ -52,3 +52,24 @@ public sealed record UploadEvidenceRequest(
 public sealed record InitiativeDecisionRequest(
     [Required, MaxLength(50)] string Decision,
     [MaxLength(1000)] string? Comments);
+
+/// <summary>
+/// Body of POST /api/innovation/training/sessions (dean only). Mode is "Online" or "In Person":
+/// an online session needs a Platform, an in-person session needs a Venue.
+/// </summary>
+public sealed record ScheduleTrainingRequest(
+    [Range(1, int.MaxValue)] int ToolID,
+    [Required, MaxLength(150)] string Title,
+    [MaxLength(150)] string? Topic,
+    [MaxLength(1000)] string? Description,
+    [Required] DateOnly? SessionDate,
+    [Range(1, 1440)] int? DurationMinutes,
+    [MaxLength(150)] string? Trainer,
+    [Range(1, 10000)] int Capacity,
+    [Required, MaxLength(20)] string Mode,
+    [MaxLength(50)] string? Platform,
+    [MaxLength(1000)] string? MeetingLink,
+    bool RecordingAvailable,
+    [MaxLength(150)] string? Venue,
+    [MaxLength(50)] string? Campus,
+    [MaxLength(1000)] string? RequiredEquipment);

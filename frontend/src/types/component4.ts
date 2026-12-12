@@ -202,3 +202,10 @@ export interface MyTrainingRow {
   Status: 'Scheduled' | 'Completed' | 'Cancelled';
   CanCancel: number;
 }
+
+/** POST /api/innovation/training/sessions → 201 */
+export interface SessionScheduled {
+  sessionId: number | null;
+  toolId: number;
+  message: string;
+}

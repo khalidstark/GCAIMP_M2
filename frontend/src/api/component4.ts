@@ -9,6 +9,7 @@ import type {
   MyInitiativeRow,
   MyOfferingRow,
   PendingInitiativeRow,
+  SessionScheduled,
   SemesterRow,
   ToolRow,
   TrainingSessionRow,
@@ -61,6 +62,26 @@ function evidenceForm(upload: EvidenceUpload): FormData {
   return form;
 }
 
+/** Body of POST /api/innovation/training/sessions (ScheduleTrainingRequest in Component4Requests.cs). */
+export interface ScheduleSessionBody {
+  toolID: number;
+  title: string;
+  topic: string | null;
+  description: string | null;
+  /** yyyy-mm-dd */
+  sessionDate: string;
+  durationMinutes: number | null;
+  trainer: string | null;
+  capacity: number;
+  mode: 'Online' | 'In Person';
+  platform: string | null;
+  meetingLink: string | null;
+  recordingAvailable: boolean;
+  venue: string | null;
+  campus: string | null;
+  requiredEquipment: string | null;
+}
+
 // Calls to InnovationController (/api/innovation/...). `send` adds the sign-in cookie and turns a
 // failed response into an ApiError carrying the server's message, reason and fix steps.
 export const component4Api = {
@@ -97,6 +118,7 @@ export const component4Api = {
   registerForSession: (sessionId: number) =>
     send<Message>(`/innovation/training/sessions/${sessionId}/register`, 'POST', {}),
   cancelRegistration: (sessionId: number) => send<Message>(`/innovation/training/sessions/${sessionId}/register`, 'DELETE'),
+  scheduleSession: (body: ScheduleSessionBody) => send<SessionScheduled>('/innovation/training/sessions', 'POST', body),
 
   // Evidence (sent as a form, because it can carry a file)
   uploadEvidence: (initiativeId: number, upload: EvidenceUpload) =>

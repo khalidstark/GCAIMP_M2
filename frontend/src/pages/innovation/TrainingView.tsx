@@ -16,13 +16,18 @@ const isWebLink = (value: string | null): value is string => !!value && /^https?
  * The "Training" tab, open to every member (spec: Training b and c): pick a tool, see its upcoming
  * sessions, and register. "My training" lists the member's sessions and cancels future ones.
  */
-export function TrainingView() {
+interface Props {
+  /** Tool to show first, for example the one a dean just scheduled a session for. */
+  initialToolId?: number;
+}
+
+export function TrainingView({ initialToolId }: Props) {
   const tools = useLoad(component4Api.tools, []);
-  const [chosenTool, setChosenTool] = useState<number | null>(null);
+  const [chosenTool, setChosenTool] = useState<number | null>(initialToolId ?? null);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [busy, setBusy] = useState<number | null>(null);
 
-  // Until the member picks one, show the first approved tool.
+  // Until the member picks one (or another tab picks one), show the first approved tool.
   const toolId = chosenTool ?? tools.data?.find((t) => t.Status === 'Approved')?.ToolID ?? tools.data?.[0]?.ToolID ?? null;
   const tool = tools.data?.find((t) => t.ToolID === toolId) ?? null;
 

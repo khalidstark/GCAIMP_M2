@@ -1,9 +1,9 @@
 import { useState, type CSSProperties } from 'react';
 import type { Session } from '../api/component5';
 import { INNOVATION_VIEW_LABELS, visibleInnovationViews, type InnovationViewKey } from '../lib/innovationViews';
-import { PageHead } from './curriculum/PageHead';
 import { InitiativeApprovalsView } from './innovation/InitiativeApprovalsView';
 import { MyInitiativesView } from './innovation/MyInitiativesView';
+import { ScheduleTrainingView } from './innovation/ScheduleTrainingView';
 import { TrainingView } from './innovation/TrainingView';
 import '../component4.css';
 
@@ -17,6 +17,8 @@ interface Props {
  */
 export function InnovationPage({ session }: Props) {
   const [choice, setChoice] = useState<InnovationViewKey | undefined>(undefined);
+  // Set when "See it in Training" opens the Training tab on a particular tool.
+  const [trainingToolId, setTrainingToolId] = useState<number | undefined>(undefined);
 
   if (!session) {
     return <p className="empty">Sign in to use innovation initiatives and training.</p>;
@@ -50,21 +52,16 @@ export function InnovationPage({ session }: Props) {
       <div role="tabpanel" key={current}>
         {current === 'my-initiatives' && <MyInitiativesView />}
         {current === 'approvals' && <InitiativeApprovalsView />}
-        {current === 'training' && <TrainingView />}
+        {current === 'training' && <TrainingView initialToolId={trainingToolId} />}
         {current === 'schedule-training' && (
-          <Placeholder title="Schedule training" text="Schedule a training session for one of the university's tools." />
+          <ScheduleTrainingView
+            onOpenTraining={(toolId) => {
+              setTrainingToolId(toolId);
+              setChoice('training');
+            }}
+          />
         )}
       </div>
-    </div>
-  );
-}
-
-/** Stands in for a view that a later step builds. */
-function Placeholder({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="page-stack">
-      <PageHead eyebrow="Innovation" title={title} text={text} />
-      <p className="empty">This page is not built yet.</p>
     </div>
   );
 }
