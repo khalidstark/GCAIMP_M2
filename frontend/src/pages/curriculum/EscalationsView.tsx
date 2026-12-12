@@ -43,9 +43,7 @@ export function EscalationsView() {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Curriculum · Escalations"
         title="Escalated to University"
-        text="Items a dean could not decide. Record the university-level decision here."
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />

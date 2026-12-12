@@ -102,8 +102,7 @@ export function ProposalForm({ className = '', onNotice, onCancel, onDone }: Pro
     <section className={`panel ${className}`.trim()}>
       <div className="panel-header">
         <div>
-          <p className="eyebrow">New proposal</p>
-          <h3>Propose a change to a curriculum</h3>
+          <h3>New proposal</h3>
         </div>
       </div>
 

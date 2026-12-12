@@ -43,9 +43,7 @@ export function DeanApprovalsView() {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Curriculum · Approvals"
         title="Faculty approvals"
-        text="Proposals and initiatives from your faculty that are waiting for your decision."
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />

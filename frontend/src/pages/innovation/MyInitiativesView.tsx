@@ -25,9 +25,7 @@ export function MyInitiativesView() {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Innovation · Initiatives"
         title="My initiatives"
-        text="Register an innovation initiative for one of your course offerings and follow its progress."
         action={
           <button type="button" className="btn btn-primary" onClick={() => setComposing((value) => !value)}>
             {composing ? 'Close form' : 'Register initiative'}

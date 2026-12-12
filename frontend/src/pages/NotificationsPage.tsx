@@ -47,11 +47,7 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
   return (
     <div className="page-stack">
       <div className="page-head">
-        <div>
-          <p className="eyebrow">Notifications</p>
-          <h2>Your inbox</h2>
-          <p className="muted">Decisions on your proposals and initiatives, and announcements sent to your role.</p>
-        </div>
+        <h2 className="sr-only">Your inbox</h2>
         <div className={unreadOnly ? 'segmented right' : 'segmented'} role="group" aria-label="Filter">
           <button type="button" className={!unreadOnly ? 'active' : ''} onClick={() => { setLoading(true); setUnreadOnly(false); }}>All</button>
           <button type="button" className={unreadOnly ? 'active' : ''} onClick={() => { setLoading(true); setUnreadOnly(true); }}>Unread</button>
@@ -132,7 +128,6 @@ function BroadcastPanel({ onSent }: { onSent: () => void }) {
   return (
     <section className="panel">
       <h3>Broadcast an announcement</h3>
-      <p className="muted">Every member who holds the chosen role gets it in their inbox.</p>
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
 

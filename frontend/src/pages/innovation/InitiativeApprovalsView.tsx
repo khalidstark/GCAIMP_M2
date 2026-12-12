@@ -22,9 +22,7 @@ export function InitiativeApprovalsView() {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Innovation · Approvals"
         title="Initiative approvals"
-        text="Initiatives from your faculty waiting for your decision. Approve, reject or return them, or escalate them to University Management."
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />

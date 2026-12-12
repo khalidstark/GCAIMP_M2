@@ -68,9 +68,7 @@ export function TrainingView({ initialToolId }: Props) {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Innovation · Training"
         title="Training"
-        text="Find upcoming training sessions for the university's educational and AI tools, and register for them."
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />

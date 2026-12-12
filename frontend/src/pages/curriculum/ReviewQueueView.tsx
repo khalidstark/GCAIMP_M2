@@ -52,15 +52,12 @@ export function ReviewQueueView() {
     return row.LatestDecision === 'Returned';
   });
 
-  const programName = programs.data?.find((p) => p.ProgramID === programId)?.Name ?? 'this program';
   const loadError = programs.error ?? queue.error;
 
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Curriculum · Review"
         title="Review queue"
-        text={`Proposals for ${programName} that have not been decided at the Dean level yet.`}
         action={
           programs.data && programs.data.length > 0 ? (
             <label className="pill-select">

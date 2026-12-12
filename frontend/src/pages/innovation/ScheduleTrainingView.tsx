@@ -97,9 +97,7 @@ export function ScheduleTrainingView({ onOpenTraining }: Props) {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Innovation · Training"
         title="Schedule training"
-        text="Schedule a training session for one of the university's tools. Members can then register for it in the Training tab."
       />
 
       {result?.kind === 'error' && <Notice notice={result} onClose={() => setResult(null)} />}

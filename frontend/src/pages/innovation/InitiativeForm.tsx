@@ -95,8 +95,7 @@ export function InitiativeForm({ className = '', onNotice, onCancel, onDone }: P
     <section className={`panel ${className}`.trim()}>
       <div className="panel-header">
         <div>
-          <p className="eyebrow">New initiative</p>
-          <h3>Register an innovation initiative</h3>
+          <h3>New initiative</h3>
         </div>
       </div>
 

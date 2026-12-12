@@ -10,18 +10,6 @@ export interface Shortcut {
   icon: IconName;
 }
 
-/** What each area is for, in plain words. */
-const ABOUT: Partial<Record<TabKey, string>> = {
-  members: 'Colleagues, faculties and your own profile.',
-  curriculum: 'Programs, courses and modification proposals.',
-  offerings: 'Semesters and upcoming accreditation reviews.',
-  outcomes: 'ILOs, PLO mappings, assessments and attainment.',
-  innovation: 'Teaching initiatives, tools and training sessions.',
-  dashboards: 'Your numbers for the semester, at a glance.',
-  notifications: 'Decisions and announcements sent to you.',
-  accreditation: 'Open and update program accreditation reviews.',
-};
-
 interface Props {
   shortcuts?: Shortcut[];
   onNavigate?: (tab: TabKey) => void;
@@ -50,10 +38,7 @@ export function OverviewPage({ shortcuts = [], onNavigate }: Props) {
           {links.map((s, i) => (
             <button key={s.key} type="button" className="shortcut" style={{ '--i': i } as CSSProperties} onClick={() => onNavigate?.(s.key)}>
               <span className="shortcut-tile"><Icon name={s.icon} size={22} /></span>
-              <span className="shortcut-text">
-                <strong>{s.label}</strong>
-                <small>{ABOUT[s.key]}</small>
-              </span>
+              <strong className="shortcut-text">{s.label}</strong>
               <span className="shortcut-go"><Icon name="arrow" size={16} /></span>
             </button>
           ))}
@@ -101,7 +86,7 @@ export function OverviewPage({ shortcuts = [], onNavigate }: Props) {
       </section>
 
       <details className="panel build-notes">
-        <summary>How GCAIMP is built</summary>
+        <summary>Under the hood</summary>
         <ul className="arch-list">
           <li><strong>SQL layer:</strong> <code>Tables.sql</code>, <code>Insertions.sql</code>, <code>procedures/*.sql</code>, <code>executions/*.sql</code></li>
           <li><strong>.NET Web API (<code>backend/Gcaimp.Api</code>):</strong> ASP.NET Core controllers calling the GCAIMP stored procedures and functions through <code>ISqlExecutor</code>.</li>

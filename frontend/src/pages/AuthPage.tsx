@@ -136,7 +136,6 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
           <p className="auth-langs">
             {GREETINGS.map((g, i) => <span key={g.lang} className={i === greeting ? 'on' : ''}>{g.name}</span>)}
           </p>
-          <p className="auth-tagline">Curriculum, outcomes and innovation at GIU, in one calm place.</p>
         </div>
 
         <div className="auth-ticker">
@@ -147,13 +146,7 @@ export function AuthPage({ onAuthenticated }: AuthPageProps) {
 
       <section className="auth-panel">
         <section className={`auth-card mode-${mode}`} key={`${mode}-${shake}`} data-shake={shake > 0 ? 'yes' : 'no'} aria-labelledby="auth-heading">
-          <p className="eyebrow">GIU Curriculum &amp; Academic Innovation Management Platform</p>
           <h1 id="auth-heading">{mode === 'login' ? 'Welcome back' : 'Register a System Admin'}</h1>
-          <p className="muted">
-            {mode === 'login'
-              ? 'Sign in with your academic member account.'
-              : 'Create the first or an additional System Admin account.'}
-          </p>
           <Notice notice={notice} onClose={() => setNotice(null)} />
 
           <form className="general-form auth-form" onSubmit={submit}>

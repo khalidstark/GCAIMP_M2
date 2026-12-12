@@ -51,9 +51,7 @@ export function MyProposalsView() {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Curriculum · Modifications"
         title="My proposals"
-        text="Propose a change to a curriculum, follow it through review, and revise it when it is returned."
         action={
           <button type="button" className="btn btn-primary" onClick={() => setComposing((value) => !value)}>
             {composing ? 'Close form' : 'New proposal'}

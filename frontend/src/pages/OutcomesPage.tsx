@@ -70,15 +70,7 @@ export function OutcomesPage({ session }: { session: Session }) {
 
   return (
     <div className="page-stack">
-      <div className="page-head">
-        <div>
-          <p className="eyebrow">Learning Outcomes &amp; Assessment</p>
-          <h2>Outcomes &amp; Attainment</h2>
-          <p className="muted">
-            Manage course ILOs, align outcomes to program PLOs, record offering assessments, and monitor PLO attainment.
-          </p>
-        </div>
-      </div>
+      <h2 className="sr-only">Outcomes &amp; Attainment</h2>
 
       {availableTabs.length > 1 && (
         <div className="subtabs" role="tablist" aria-label="Outcomes sections">

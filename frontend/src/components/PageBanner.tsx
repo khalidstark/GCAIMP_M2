@@ -10,65 +10,65 @@ const COPY: Record<BannerTab, { title: string; lines: string[] }> = {
   overview: {
     title: 'Overview',
     lines: [
-      'Here is everything you can reach today.',
-      'Pick up where you left off, or jump to a shortcut below.',
-      "Your corner of GIU's curriculum, all in one place.",
+      'Good to see you.',
+      'Where to today?',
+      'Pick up where you left off.',
     ],
   },
   members: {
     title: 'Members',
     lines: [
-      'The people behind every course at GIU.',
-      'Find a colleague, check a faculty, or update your own details.',
-      'Instructors, reviewers and deans, side by side.',
+      'Your colleagues at GIU.',
+      'Who is who.',
+      'Find a colleague.',
     ],
   },
   curriculum: {
     title: 'Curriculum',
     lines: [
-      'Programs and courses, and the proposals that keep them fresh.',
-      'Every change goes through review, so nothing gets lost on the way.',
-      'Propose, review, approve: this is where the curriculum grows.',
+      'Programs and courses.',
+      'What changed, and why.',
+      'Ideas become courses here.',
     ],
   },
   offerings: {
     title: 'Offerings',
     lines: [
-      'What runs this semester, and when accreditation comes around.',
-      'Semesters and review dates at a glance.',
-      'Plan ahead: the next accreditation review is never a surprise.',
+      'This semester at a glance.',
+      'What runs when.',
+      'Next review, no surprises.',
     ],
   },
   outcomes: {
     title: 'Learning outcomes',
     lines: [
-      'What students should learn, and whether they did.',
-      'Map course outcomes to program outcomes and watch attainment move.',
-      'When an assessment misses its target, a corrective action closes the gap.',
+      'What students actually learned.',
+      'Targets and results.',
+      'Close the gaps.',
     ],
   },
   innovation: {
     title: 'Innovation',
     lines: [
-      'New ideas in teaching start here.',
-      "Follow an initiative from first draft to the dean's decision.",
-      'Want to learn a new tool? Training is one click away.',
+      'New ideas in teaching.',
+      'Try something new.',
+      'Learn a new tool.',
     ],
   },
   notifications: {
     title: 'Notifications',
     lines: [
-      'Decisions and announcements, as soon as they happen.',
-      'Unread items wait for you here until you tick them.',
-      'Nothing important slips by.',
+      'Nothing slips by.',
+      'What happened while you were away.',
+      'All caught up?',
     ],
   },
   accreditation: {
     title: 'Accreditation',
     lines: [
-      'Keep every program ready for its next review.',
-      'Open a review, move it along, record the decision.',
-      'From Open to Closed, every step is on record.',
+      'Ready for the next review.',
+      'One step at a time.',
+      'Every review on record.',
     ],
   },
 };

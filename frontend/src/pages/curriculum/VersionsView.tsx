@@ -48,9 +48,7 @@ export function VersionsView() {
   return (
     <div className="page-stack">
       <PageHead
-        eyebrow="Curriculum · Versions"
         title="Curriculum versions"
-        text="Approve a draft to make it the active curriculum. The previous active version is archived."
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />

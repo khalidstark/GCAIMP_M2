@@ -197,13 +197,11 @@ svg.motif { fill: none; stroke: rgba(255, 255, 255, 0.3); stroke-width: 1.6; }
 .build-notes[open] summary::before { transform: rotate(90deg); }
 .build-notes[open] .arch-list { animation: rise 0.4s var(--smooth); }
 
-/* The banner already introduces each page, so the old intro text under it is hidden (controls next to it stay). */
-.banner + .general-page > .page-heading:first-child { display: none; }
-.banner + .page-stack > .page-head:first-child > div:first-child { display: none; }
-.banner + .page-stack > .page-head:first-child { justify-content: flex-end; }
-.banner + .page-stack > .page-head:first-child:not(:has(> :nth-child(2))) { display: none; }
-
 @media (prefers-reduced-motion: reduce) {
   .auth-intro, .curtain { display: none; }
   .auth-ticker div, .net-halo, .motif * { animation: none !important; }
 }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.page-head.sr-head { display: contents; }
+.shortcut-text { font-size: 15px; }

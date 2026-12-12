@@ -93,7 +93,6 @@ function ProfileSection({
     <section className="general-card">
       <div className="general-card-heading">
         <div>
-          <p className="eyebrow">Your account</p>
           <h2>My profile</h2>
         </div>
       </div>
@@ -269,7 +268,6 @@ function MemberDetails({
     <div className="general-member-detail">
       <div className="general-card-heading">
         <div>
-          <p className="eyebrow">Member #{member.memberId}</p>
           <h3>{member.fullName}</h3>
         </div>
         <span className={`general-status status-${member.accountStatus.toLowerCase()}`}>{member.accountStatus}</span>
@@ -402,13 +400,6 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
 
   return (
     <div className="general-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">General component</p>
-          <h1>Members &amp; accounts</h1>
-          <p className="muted">Manage your profile and account access.</p>
-        </div>
-      </div>
 
       {loadErrors.map((problem, index) => (
         <div className="notice notice-error" role="alert" key={`${problem.message}-${index}`}>
@@ -431,8 +422,7 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
         <section className="general-card">
           <div className="general-card-heading">
             <div>
-              <p className="eyebrow">System Admin</p>
-              <h2>Academic member administration</h2>
+              <h2>All members</h2>
             </div>
             <div className="general-tab-list" role="tablist" aria-label="Member administration">
               <button type="button" role="tab" aria-selected={adminTab === 'directory'} onClick={() => setAdminTab('directory')}>Directory</button>
@@ -471,7 +461,7 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
                 ))}
               </div>
               <div className="general-detail-pane">
-                {selectedId === null && <p className="muted">Select a member to view their full information and manage their account.</p>}
+                {selectedId === null && <p className="muted">Pick someone from the list.</p>}
                 {selectedMember.loading && <p className="muted">Loading member details…</p>}
                 {selectedMember.data && (
                   <MemberDetails

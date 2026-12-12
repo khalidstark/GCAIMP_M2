@@ -1,18 +1,10 @@
 import type { ReactNode } from 'react';
 
-export function PageHead({ eyebrow, title, text, action }: {
-  eyebrow: string;
-  title: string;
-  text: string;
-  action?: ReactNode;
-}) {
+/** The sub-tab already names the view, so the title is kept for screen readers only. */
+export function PageHead({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="page-head">
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2>{title}</h2>
-        <p className="muted">{text}</p>
-      </div>
+    <div className={action ? 'page-head' : 'page-head sr-head'}>
+      <h2 className="sr-only">{title}</h2>
       {action}
     </div>
   );

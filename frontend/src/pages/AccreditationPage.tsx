@@ -34,13 +34,7 @@ export function AccreditationPage() {
 
   return (
     <div className="page-stack">
-      <div className="page-head">
-        <div>
-          <p className="eyebrow">Accreditation</p>
-          <h2>Accreditation reviews</h2>
-          <p className="muted">Open a review for a program, then move it through Open → In Progress → Submitted → Closed.</p>
-        </div>
-      </div>
+      <h2 className="sr-only">Accreditation reviews</h2>
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
 
