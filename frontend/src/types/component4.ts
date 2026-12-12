@@ -1,8 +1,19 @@
 // Row shapes returned by the Component 4 endpoints (InnovationController.cs).
-// SQL rows arrive PascalCase, exactly as the columns are named in the database.
-// Later steps add the initiative, milestone, evidence and training-session rows here.
+// SQL rows arrive PascalCase, exactly as the columns are named in the database;
+// the small result objects the controller builds itself (InitiativeRegistered) arrive camelCase.
 
 export type ToolStatus = 'Approved' | 'Under Review' | 'Suspended';
+
+/** The values allowed by the CHECK constraint on Innovation_Initiative.Status. */
+export type InitiativeStatus =
+  | 'Draft'
+  | 'Pending Approval'
+  | 'Returned'
+  | 'Approved'
+  | 'Rejected'
+  | 'Escalated'
+  | 'In Progress'
+  | 'Completed';
 
 /** GET /api/innovation/tools → dbo.Tool */
 export interface ToolRow {
@@ -11,4 +22,46 @@ export interface ToolRow {
   Description: string | null;
   Category: string | null;
   Status: ToolStatus;
+}
+
+/** GET /api/dashboards/semesters (shared with Component 5). */
+export interface SemesterRow {
+  SemesterID: number;
+  Label: string;
+  StartDate: string;
+  EndDate: string;
+  IsCurrent: number;
+}
+
+/** GET /api/innovation/offerings/mine?semesterId= → dbo.ViewMyCourseOfferings */
+export interface MyOfferingRow {
+  CourseCode: string;
+  CourseTitle: string;
+  SectionID: string;
+  DeliveryMode: string | null;
+  EnrolledCount: number;
+  Status: string | null;
+}
+
+/** GET /api/innovation/initiatives/mine → dbo.ViewMyInitiatives + dbo.CalculateInitiativeCompletion */
+export interface MyInitiativeRow {
+  InitiativeID: number;
+  Title: string;
+  Status: InitiativeStatus;
+  RegistrationDate: string;
+  ImplementationDeadline: string | null;
+  CourseCode: string;
+  CourseTitle: string;
+  SectionID: string;
+  Semester: string;
+  /** For example "Submitter" or "Submitter, Lead". */
+  MyRoles: string;
+  /** 0–100; 0 when the initiative has no milestones yet. */
+  CompletionPct: number | null;
+}
+
+/** POST /api/innovation/initiatives → 201 */
+export interface InitiativeRegistered {
+  initiativeId: number | null;
+  message: string;
 }

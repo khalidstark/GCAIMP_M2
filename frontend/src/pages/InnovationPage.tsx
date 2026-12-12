@@ -4,6 +4,7 @@ import type { Session } from '../api/component5';
 import { useLoad } from '../lib/useLoad';
 import { INNOVATION_VIEW_LABELS, visibleInnovationViews, type InnovationViewKey } from '../lib/innovationViews';
 import { PageHead } from './curriculum/PageHead';
+import { MyInitiativesView } from './innovation/MyInitiativesView';
 
 interface Props {
   session: Session | null;
@@ -46,12 +47,7 @@ export function InnovationPage({ session }: Props) {
       </nav>
 
       <div role="tabpanel" key={current}>
-        {current === 'my-initiatives' && (
-          <Placeholder
-            title="My initiatives"
-            text="Register innovation initiatives for your course offerings and track their milestones."
-          />
-        )}
+        {current === 'my-initiatives' && <MyInitiativesView />}
         {current === 'approvals' && (
           <Placeholder
             title="Initiative approvals"
