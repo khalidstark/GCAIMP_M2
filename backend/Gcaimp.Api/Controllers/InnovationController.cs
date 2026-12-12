@@ -904,44 +904,19 @@ public sealed partial class InnovationController(
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Older read-only endpoints. They show data owned by other components and are reviewed in step 9.
+    // Kept from the project template. frontend/src/api/gcaimp.ts (getInitiativeStatsByType) still
+    // points here, so it stays as it is until that helper is retired.
+    // The template's university-dashboard, escalated and tools/adoption-report endpoints were removed:
+    // nothing called them, they were open to every member, and role-checked versions exist at
+    // GET /api/dashboards/university, GET /api/curriculum/approvals/escalated and
+    // GET /api/dashboards/tool-adoption.
     // ---------------------------------------------------------------------------------------------
-
-    [HttpGet("university-dashboard")]
-    public async Task<IActionResult> GetUniversityDashboard(
-        [FromQuery] int semesterId = 1,
-        CancellationToken cancellationToken = default)
-    {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.GetUniversityDashboard(@SemesterID)",
-            [new SqlParameter("@SemesterID", semesterId)],
-            cancellationToken: cancellationToken);
-        return Ok(rows);
-    }
 
     [HttpGet("stats-by-type")]
     public async Task<IActionResult> GetStatsByType(CancellationToken cancellationToken)
     {
         var rows = await sqlExecutor.QueryAsync(
             "SELECT * FROM dbo.GetInitiativeStatsByType()",
-            cancellationToken: cancellationToken);
-        return Ok(rows);
-    }
-
-    [HttpGet("escalated")]
-    public async Task<IActionResult> GetEscalatedItems(CancellationToken cancellationToken)
-    {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.ViewEscalatedItems()",
-            cancellationToken: cancellationToken);
-        return Ok(rows);
-    }
-
-    [HttpGet("tools/adoption-report")]
-    public async Task<IActionResult> GetToolAdoptionReport(CancellationToken cancellationToken)
-    {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT * FROM dbo.GetToolAdoptionReport()",
             cancellationToken: cancellationToken);
         return Ok(rows);
     }
