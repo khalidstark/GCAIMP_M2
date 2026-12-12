@@ -205,6 +205,163 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
     }
 
     // ---------------------------------------------------------------------------------------------
+    // Initiative detail and milestones (spec: Initiatives b, e)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// One initiative with its milestones and completion. Visible to its team (the submitter and
+    /// assigned members) and to the dean of its faculty. canEdit tells the page whether to show the
+    /// milestone buttons: only an instructor on the team may change milestones.
+    /// </summary>
+    [HttpGet("initiatives/{initiativeId:int}")]
+    public async Task<IActionResult> GetInitiative(int initiativeId, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var access = await LoadAccessAsync(initiativeId, memberId, cancellationToken);
+        if (access is null)
+        {
+            return InitiativeNotFound(initiativeId);
+        }
+
+        var isFacultyDean = User.IsInRole(AppRoles.Dean) && access.DeanId == memberId;
+        if (!access.IsOnTeam && !isFacultyDean)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse(
+                "Access denied.",
+                "Only the initiative's team and the dean of its faculty can open it.",
+                "Open one of the initiatives listed under My initiatives."));
+        }
+
+        var header = await sqlExecutor.QueryAsync(
+            """
+            SELECT i.InitiativeID,
+                   i.Title,
+                   i.Description,
+                   i.Motivation,
+                   i.Status,
+                   i.RegistrationDate,
+                   i.ImplementationDeadline,
+                   i.CourseCode,
+                   c.Title AS CourseTitle,
+                   i.SectionID,
+                   s.Name + ' ' + s.AcademicYear AS Semester,
+                   ts.Name + ' ' + ts.AcademicYear AS TargetStartSemester,
+                   f.Name AS FacultyName,
+                   sub.FullName AS SubmitterName,
+                   i.AssessmentID
+            FROM dbo.Innovation_Initiative i
+            JOIN dbo.Course c ON c.CourseCode = i.CourseCode
+            JOIN dbo.Semester s ON s.SemesterID = i.SemesterID
+            JOIN dbo.Semester ts ON ts.SemesterID = i.TargetStartSemesterID
+            JOIN dbo.Faculty f ON f.FacultyID = i.FacultyID
+            JOIN dbo.Academic_Member sub ON sub.MemberID = i.SubmitterID
+            WHERE i.InitiativeID = @InitiativeID
+            """,
+            [new SqlParameter("@InitiativeID", initiativeId)],
+            cancellationToken: cancellationToken);
+
+        var milestones = await sqlExecutor.QueryAsync(
+            "SELECT * FROM dbo.ViewInitiativeProgress(@InitiativeID) ORDER BY SeqNo",
+            [new SqlParameter("@InitiativeID", initiativeId)],
+            cancellationToken: cancellationToken);
+
+        var completionPct = await sqlExecutor.ExecuteScalarAsync<decimal?>(
+            "SELECT dbo.CalculateInitiativeCompletion(@InitiativeID)",
+            [new SqlParameter("@InitiativeID", initiativeId)],
+            CommandType.Text,
+            cancellationToken);
+
+        return Ok(new
+        {
+            initiative = header[0],
+            milestones,
+            completionPct = completionPct ?? 0,
+            canEdit = access.IsOnTeam && User.IsInRole(AppRoles.AcademicInstructor)
+        });
+    }
+
+    [Authorize(Roles = AppRoles.AcademicInstructor)]
+    [HttpPost("initiatives/{initiativeId:int}/milestones")]
+    public async Task<IActionResult> AddMilestone(
+        int initiativeId,
+        [FromBody] AddMilestoneRequest request,
+        CancellationToken cancellationToken)
+    {
+        var denied = await RequireTeamMemberAsync(initiativeId, "Milestone not added.", cancellationToken);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.AddMilestone",
+            [
+                new SqlParameter("@InitiativeID", initiativeId),
+                new SqlParameter("@Title", request.Title.Trim()),
+                new SqlParameter("@Description", ToDbNull(request.Description)),
+                new SqlParameter("@DueDate", SqlDbType.Date) { Value = ToDbDate(request.DueDate) }
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Milestone not added.",
+                result.ErrorMessage,
+                "Give the milestone a title and a due date, then try again."));
+        }
+
+        // The procedure reports the new number only in its message: "... New SeqNo = 3".
+        var message = result.Messages.LastOrDefault() ?? "Milestone added.";
+        var match = NewSeqNoPattern().Match(message);
+        int? seqNo = match.Success ? int.Parse(match.Groups[1].Value) : null;
+
+        return Created($"/api/innovation/initiatives/{initiativeId}", new { initiativeId, seqNo, message });
+    }
+
+    [Authorize(Roles = AppRoles.AcademicInstructor)]
+    [HttpPost("initiatives/{initiativeId:int}/milestones/{seqNo:int}/complete")]
+    public async Task<IActionResult> CompleteMilestone(
+        int initiativeId,
+        int seqNo,
+        [FromBody] CompleteMilestoneRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var denied = await RequireTeamMemberAsync(initiativeId, "Milestone not completed.", cancellationToken);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        var completionDate = request?.CompletionDate ?? DateOnly.FromDateTime(DateTime.Today);
+
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.CompleteMilestone",
+            [
+                new SqlParameter("@InitiativeID", initiativeId),
+                new SqlParameter("@SeqNo", seqNo),
+                new SqlParameter("@CompletionDate", SqlDbType.Date) { Value = ToDbDate(completionDate) }
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Milestone not completed.",
+                result.ErrorMessage,
+                "Pick a milestone that is not completed yet, with a completion date of today or earlier."));
+        }
+
+        return Ok(new { initiativeId, seqNo, message = result.Messages.LastOrDefault() ?? "Milestone completed." });
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Tools (used by the Training tab)
     // ---------------------------------------------------------------------------------------------
 
@@ -266,6 +423,80 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
 
     [GeneratedRegex(@"InitiativeID\s*=\s*(\d+)")]
     private static partial Regex NewInitiativeIdPattern();
+
+    [GeneratedRegex(@"SeqNo\s*=\s*(\d+)")]
+    private static partial Regex NewSeqNoPattern();
+
+    /// <summary>Who an initiative belongs to, as far as access checks need to know.</summary>
+    private sealed record InitiativeAccess(int? DeanId, bool IsOnTeam);
+
+    /// <summary>
+    /// Loads the dean of the initiative's faculty and whether the member is on the initiative's team
+    /// (its submitter or an assigned member). Null when the initiative does not exist.
+    /// </summary>
+    private async Task<InitiativeAccess?> LoadAccessAsync(int initiativeId, int memberId, CancellationToken cancellationToken)
+    {
+        var rows = await sqlExecutor.QueryAsync(
+            """
+            SELECT f.DeanID,
+                   CASE WHEN i.SubmitterID = @MemberID
+                          OR EXISTS (SELECT 1 FROM dbo.Initiative_Member im
+                                     WHERE im.InitiativeID = i.InitiativeID AND im.MemberID = @MemberID)
+                        THEN 1 ELSE 0 END AS IsOnTeam
+            FROM dbo.Innovation_Initiative i
+            JOIN dbo.Faculty f ON f.FacultyID = i.FacultyID
+            WHERE i.InitiativeID = @InitiativeID
+            """,
+            [
+                new SqlParameter("@InitiativeID", initiativeId),
+                new SqlParameter("@MemberID", memberId)
+            ],
+            cancellationToken: cancellationToken);
+
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var row = rows[0];
+        return new InitiativeAccess(
+            row["DeanID"] is null ? null : Convert.ToInt32(row["DeanID"]),
+            Convert.ToInt32(row["IsOnTeam"]) == 1);
+    }
+
+    /// <summary>
+    /// The stored procedures that change an initiative do not check who calls them, so every such
+    /// endpoint calls this first. Returns an error result, or null when the member may go ahead.
+    /// </summary>
+    private async Task<IActionResult?> RequireTeamMemberAsync(int initiativeId, string failure, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var access = await LoadAccessAsync(initiativeId, memberId, cancellationToken);
+        if (access is null)
+        {
+            return InitiativeNotFound(initiativeId);
+        }
+
+        if (!access.IsOnTeam)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse(
+                failure,
+                "Only the initiative's submitter and its assigned members can change it.",
+                "Open one of your own initiatives under My initiatives."));
+        }
+
+        return null;
+    }
+
+    private NotFoundObjectResult InitiativeNotFound(int initiativeId) =>
+        NotFound(new ApiErrorResponse(
+            "Initiative not found.",
+            $"No initiative exists with ID {initiativeId}.",
+            "Refresh the list and pick an initiative from it."));
 
     private bool TryGetCurrentMemberId(out int memberId) =>
         int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out memberId);

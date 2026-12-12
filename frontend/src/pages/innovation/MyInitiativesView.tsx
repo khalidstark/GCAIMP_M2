@@ -7,9 +7,13 @@ import { initiativeTone } from '../../lib/initiatives';
 import { useLoad } from '../../lib/useLoad';
 import { ExpandableRow } from '../curriculum/ExpandableRow';
 import { PageHead } from '../curriculum/PageHead';
+import { InitiativeDetail } from './InitiativeDetail';
 import { InitiativeForm } from './InitiativeForm';
 
-/** The instructor's "My initiatives" tab: the list, plus the registration form (spec: Initiatives a). */
+/**
+ * The instructor's "My initiatives" tab: the list, the registration form (spec: Initiatives a), and
+ * each row opening into its milestones and progress (spec: Initiatives b, e).
+ */
 export function MyInitiativesView() {
   const list = useLoad(component4Api.myInitiatives, []);
   const [composing, setComposing] = useState(false);
@@ -65,7 +69,6 @@ export function MyInitiativesView() {
             <ExpandableRow
               key={row.InitiativeID}
               index={index}
-              expandable={false}
               kicker={`Initiative #${row.InitiativeID} · ${row.CourseCode} · ${row.MyRoles}`}
               title={row.Title}
               meta={[
@@ -75,7 +78,9 @@ export function MyInitiativesView() {
               ].join(' · ')}
               trailing={<StatusChip label={row.Status} tone={initiativeTone(row.Status)} />}
               flash={row.InitiativeID === flashId}
-            />
+            >
+              <InitiativeDetail initiativeId={row.InitiativeID} onChanged={list.reload} />
+            </ExpandableRow>
           ))}
         </div>
       </section>

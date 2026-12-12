@@ -65,3 +65,52 @@ export interface InitiativeRegistered {
   initiativeId: number | null;
   message: string;
 }
+
+export type MilestoneStatus = 'Pending' | 'In Progress' | 'Delayed' | 'Completed';
+
+/** One row of dbo.ViewInitiativeProgress. */
+export interface MilestoneRow {
+  SeqNo: number;
+  Title: string;
+  DueDate: string;
+  CompletionDate: string | null;
+  Status: MilestoneStatus;
+  /** 'Yes' when the due date has passed and the milestone is not completed. */
+  IsOverdue: 'Yes' | 'No';
+}
+
+/** The `initiative` part of GET /api/innovation/initiatives/{id}. */
+export interface InitiativeHeader {
+  InitiativeID: number;
+  Title: string;
+  Description: string | null;
+  Motivation: string | null;
+  Status: InitiativeStatus;
+  RegistrationDate: string;
+  ImplementationDeadline: string | null;
+  CourseCode: string;
+  CourseTitle: string;
+  SectionID: string;
+  Semester: string;
+  TargetStartSemester: string;
+  FacultyName: string;
+  SubmitterName: string;
+  AssessmentID: number | null;
+}
+
+/** GET /api/innovation/initiatives/{id} */
+export interface InitiativeDetail {
+  initiative: InitiativeHeader;
+  milestones: MilestoneRow[];
+  /** 0–100, from dbo.CalculateInitiativeCompletion. */
+  completionPct: number;
+  /** True when the signed-in member may add and complete milestones. */
+  canEdit: boolean;
+}
+
+/** POST /api/innovation/initiatives/{id}/milestones → 201 */
+export interface MilestoneAdded {
+  initiativeId: number;
+  seqNo: number | null;
+  message: string;
+}

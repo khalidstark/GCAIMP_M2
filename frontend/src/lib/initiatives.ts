@@ -1,5 +1,5 @@
 import type { ApiProblem } from '../api/component5';
-import type { InitiativeStatus } from '../types/component4';
+import type { InitiativeStatus, MilestoneRow } from '../types/component4';
 import type { StatusTone } from './proposalStatus';
 
 /** Mirrors the MaxLength attributes on RegisterInitiativeRequest (Component4Requests.cs). */
@@ -7,6 +7,8 @@ export const INITIATIVE_LIMITS = {
   title: 150,
   description: 1000,
   motivation: 1000,
+  milestoneTitle: 150,
+  milestoneDescription: 1000,
 } as const;
 
 /** The colour of each status chip: lavender = waiting, amber = needs you, green = good, red = stopped. */
@@ -93,4 +95,47 @@ export function validateInitiative(draft: InitiativeDraft, today = todayIso()): 
   }
 
   return null;
+}
+
+/** What the instructor typed into the "Add milestone" form. */
+export interface MilestoneDraft {
+  title: string;
+  description: string;
+  /** yyyy-mm-dd, or '' when not chosen yet. */
+  dueDate: string;
+}
+
+/** Checks the "Add milestone" form before it is sent; the same rules AddMilestone applies. */
+export function validateMilestone(draft: MilestoneDraft): ApiProblem | null {
+  const notAdded = (reason: string, steps: string): ApiProblem => ({ message: 'Milestone not added.', reason, steps });
+
+  const title = draft.title.trim();
+  if (!title) {
+    return notAdded('The milestone title is empty.', 'Enter a short title for the milestone.');
+  }
+  if (title.length > INITIATIVE_LIMITS.milestoneTitle) {
+    return notAdded(
+      `The title is ${title.length} characters; the limit is ${INITIATIVE_LIMITS.milestoneTitle}.`,
+      'Shorten the title.',
+    );
+  }
+  if (draft.description.trim().length > INITIATIVE_LIMITS.milestoneDescription) {
+    return notAdded(
+      `The description is longer than ${INITIATIVE_LIMITS.milestoneDescription} characters.`,
+      'Shorten the description.',
+    );
+  }
+  if (!draft.dueDate) {
+    return notAdded('The milestone has no due date.', 'Pick the date by which the milestone should be done.');
+  }
+  return null;
+}
+
+/** The chip shown next to a milestone. An overdue milestone is flagged red whatever its status. */
+export function milestoneChip(row: Pick<MilestoneRow, 'Status' | 'IsOverdue'>): { label: string; tone: StatusTone } {
+  if (row.Status === 'Completed') return { label: 'Completed', tone: 'green' };
+  if (row.IsOverdue === 'Yes') return { label: `${row.Status} · overdue`, tone: 'red' };
+  if (row.Status === 'In Progress') return { label: 'In Progress', tone: 'lav' };
+  if (row.Status === 'Delayed') return { label: 'Delayed', tone: 'amber' };
+  return { label: row.Status, tone: 'grey' };
 }

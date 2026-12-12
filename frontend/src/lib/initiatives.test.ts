@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { initiativeTone, todayIso, validateInitiative, type InitiativeDraft } from './initiatives';
+import {
+  initiativeTone,
+  milestoneChip,
+  todayIso,
+  validateInitiative,
+  validateMilestone,
+  type InitiativeDraft,
+} from './initiatives';
 
 const VALID: InitiativeDraft = {
   semesterId: 3,
@@ -55,5 +62,36 @@ describe('initiativeTone', () => {
     ['Something new', 'grey'],
   ])('%s is %s', (status, tone) => {
     expect(initiativeTone(status)).toBe(tone);
+  });
+});
+
+describe('validateMilestone', () => {
+  const VALID_MILESTONE = { title: 'Pilot in one lab', description: '', dueDate: '2027-01-15' };
+
+  it('accepts a title and a due date', () => {
+    expect(validateMilestone(VALID_MILESTONE)).toBeNull();
+  });
+
+  it.each([
+    ['blank title', { title: '  ' }, /title is empty/],
+    ['title too long', { title: 'x'.repeat(151) }, /151 characters/],
+    ['description too long', { description: 'x'.repeat(1001) }, /longer than 1000/],
+    ['no due date', { dueDate: '' }, /no due date/],
+  ])('refuses a milestone with %s', (_name, change, reason) => {
+    const problem = validateMilestone({ ...VALID_MILESTONE, ...change });
+    expect(problem?.message).toBe('Milestone not added.');
+    expect(problem?.reason).toMatch(reason);
+  });
+});
+
+describe('milestoneChip', () => {
+  it.each<[Parameters<typeof milestoneChip>[0], string, string]>([
+    [{ Status: 'Completed', IsOverdue: 'No' }, 'Completed', 'green'],
+    [{ Status: 'Pending', IsOverdue: 'Yes' }, 'Pending · overdue', 'red'],
+    [{ Status: 'In Progress', IsOverdue: 'No' }, 'In Progress', 'lav'],
+    [{ Status: 'Delayed', IsOverdue: 'No' }, 'Delayed', 'amber'],
+    [{ Status: 'Pending', IsOverdue: 'No' }, 'Pending', 'grey'],
+  ])('%o shows "%s" in %s', (row, label, tone) => {
+    expect(milestoneChip(row)).toEqual({ label, tone });
   });
 });

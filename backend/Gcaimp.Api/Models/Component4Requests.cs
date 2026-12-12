@@ -20,3 +20,15 @@ public sealed record RegisterInitiativeRequest(
     [Range(1, int.MaxValue)] int TargetStartSemesterID,
     DateOnly? ImplementationDeadline,
     int? AssessmentID);
+
+/// <summary>Body of POST /api/innovation/initiatives/{id}/milestones.</summary>
+public sealed record AddMilestoneRequest(
+    [Required, MaxLength(150)] string Title,
+    [MaxLength(1000)] string? Description,
+    [Required] DateOnly? DueDate);
+
+/// <summary>
+/// Body of POST /api/innovation/initiatives/{id}/milestones/{seqNo}/complete.
+/// Leave CompletionDate empty to use today's date.
+/// </summary>
+public sealed record CompleteMilestoneRequest(DateOnly? CompletionDate);
