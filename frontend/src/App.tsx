@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { component5Api, ROLES, type Session } from './api/component5';
 import { Icon, type IconName } from './components/Icon';
 import { Notice, type NoticeState } from './components/Notice';
+import { PageBanner } from './components/PageBanner';
+import { WelcomeCurtain } from './components/WelcomeCurtain';
 import { problemOf } from './api/component5';
 import { AuthPage } from './pages/AuthPage';
 import { AccreditationPage } from './pages/AccreditationPage';
@@ -19,6 +21,7 @@ import './App.css';
 import './component5.css';
 import './component3.css';
 import './general.css';
+import './experience.css';
 
 export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
@@ -47,9 +50,12 @@ export default function App() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [authLoading, setAuthLoading] = useState(true);
   const [notice, setNotice] = useState<NoticeState>(null);
+  const [welcome, setWelcome] = useState<string | null>(null);
+  const endWelcome = useCallback(() => setWelcome(null), []);
 
   /** Switches tab. A view name also opens that sub-tab of the Curriculum page. */
   function navigate(tab: TabKey, view?: CurriculumViewKey) {
+    if (tab !== activeTab) window.scrollTo({ top: 0, behavior: 'instant' });
     setActiveTab(tab);
     setCurriculumView(view);
   }
@@ -109,7 +115,9 @@ export default function App() {
   if (!session) {
     return <AuthPage onAuthenticated={(authenticatedSession) => {
       setSession(authenticatedSession);
-      setActiveTab('overview');
+      const lands = authenticatedSession.roles.includes(ROLES.dean) || authenticatedSession.roles.includes(ROLES.management);
+      setActiveTab(lands ? 'dashboards' : 'overview');
+      setWelcome(authenticatedSession.fullName.split(' ')[0] ?? authenticatedSession.fullName);
       refreshUnread();
     }} />;
   }
@@ -129,6 +137,7 @@ export default function App() {
 
   return (
     <div className="shell">
+      {welcome && <WelcomeCurtain name={welcome} onDone={endWelcome} />}
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true"><i /><i /></span>
@@ -179,7 +188,8 @@ export default function App() {
 
         <Notice notice={notice} onClose={() => setNotice(null)} />
         <main className="page-enter" key={activeTab}>
-          {activeTab === 'overview' && <OverviewPage />}
+          {activeTab !== 'dashboards' && <PageBanner tab={activeTab} fullName={session.fullName} />}
+          {activeTab === 'overview' && <OverviewPage shortcuts={tabs} onNavigate={(tab) => navigate(tab)} />}
           {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
           {activeTab === 'offerings' && <OfferingsPage />}
