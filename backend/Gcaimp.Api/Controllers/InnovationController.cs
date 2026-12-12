@@ -16,8 +16,18 @@ namespace Gcaimp.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
-public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : ControllerBase
+public sealed partial class InnovationController(ISqlExecutor sqlExecutor, IWebHostEnvironment environment) : ControllerBase
 {
+    private const long MaxEvidenceBytes = 10 * 1024 * 1024;
+
+    // Documents, slides, sheets, images and archives. Web pages, scripts and SVG are left out on
+    // purpose: uploads are served back from wwwroot, and those types could run code in the browser.
+    private static readonly HashSet<string> AllowedEvidenceExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".csv", ".txt",
+        ".png", ".jpg", ".jpeg", ".zip"
+    };
+
     // ---------------------------------------------------------------------------------------------
     // Instructor: course offerings, my initiatives, register an initiative (spec: Initiatives a, e)
     // ---------------------------------------------------------------------------------------------
@@ -209,7 +219,7 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
     // ---------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// One initiative with its milestones and completion. Visible to its team (the submitter and
+    /// One initiative with its milestones, evidence and completion. Visible to its team (the submitter and
     /// assigned members) and to the dean of its faculty. canEdit tells the page whether to show the
     /// milestone buttons: only an instructor on the team may change milestones.
     /// </summary>
@@ -269,6 +279,11 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
             [new SqlParameter("@InitiativeID", initiativeId)],
             cancellationToken: cancellationToken);
 
+        var evidence = await sqlExecutor.QueryAsync(
+            "SELECT * FROM dbo.ViewInitiativeEvidence(@InitiativeID) ORDER BY UploadDate DESC, EvidenceID DESC",
+            [new SqlParameter("@InitiativeID", initiativeId)],
+            cancellationToken: cancellationToken);
+
         var completionPct = await sqlExecutor.ExecuteScalarAsync<decimal?>(
             "SELECT dbo.CalculateInitiativeCompletion(@InitiativeID)",
             [new SqlParameter("@InitiativeID", initiativeId)],
@@ -279,6 +294,7 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
         {
             initiative = header[0],
             milestones,
+            evidence,
             completionPct = completionPct ?? 0,
             canEdit = access.IsOnTeam && User.IsInRole(AppRoles.AcademicInstructor)
         });
@@ -362,6 +378,134 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
     }
 
     // ---------------------------------------------------------------------------------------------
+    // Evidence (spec: Initiatives c)
+    // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Adds evidence to an initiative: either an uploaded file, saved under wwwroot/uploads/evidence,
+    /// or a link. Either way UploadEvidence stores the resulting path or URL.
+    /// </summary>
+    [Authorize(Roles = AppRoles.AcademicInstructor)]
+    [HttpPost("initiatives/{initiativeId:int}/evidence")]
+    [RequestSizeLimit(MaxEvidenceBytes + 1024 * 1024)]
+    public async Task<IActionResult> UploadEvidence(
+        int initiativeId,
+        [FromForm] UploadEvidenceRequest request,
+        CancellationToken cancellationToken)
+    {
+        const string failure = "Evidence not uploaded.";
+
+        var denied = await RequireTeamMemberAsync(initiativeId, failure, cancellationToken);
+        if (denied is not null)
+        {
+            return denied;
+        }
+
+        var file = request.File is { Length: > 0 } ? request.File : null;
+        var url = string.IsNullOrWhiteSpace(request.Url) ? null : request.Url.Trim();
+
+        if (file is null && url is null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                "No file was attached and no link was given.",
+                "Choose a file to upload, or paste a link to the evidence."));
+        }
+
+        if (file is not null && url is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                "Both a file and a link were given.",
+                "Send either a file or a link, one at a time."));
+        }
+
+        string filePathOrUrl;
+        string? savedPath = null;
+
+        if (url is not null)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return BadRequest(new ApiErrorResponse(
+                    failure,
+                    $"'{url}' is not a web link.",
+                    "Paste a full link that starts with https:// (or http://)."));
+            }
+
+            filePathOrUrl = uri.ToString();
+        }
+        else
+        {
+            if (file!.Length > MaxEvidenceBytes)
+            {
+                return BadRequest(new ApiErrorResponse(
+                    failure,
+                    "The file is larger than 10 MB.",
+                    "Compress the file or upload it elsewhere and paste a link instead."));
+            }
+
+            var extension = Path.GetExtension(file.FileName);
+            if (string.IsNullOrEmpty(extension) || !AllowedEvidenceExtensions.Contains(extension))
+            {
+                return BadRequest(new ApiErrorResponse(
+                    failure,
+                    $"Files of type '{extension}' are not accepted.",
+                    $"Upload one of: {string.Join(", ", AllowedEvidenceExtensions)}."));
+            }
+
+            // The stored name is generated, so a user-chosen file name can never reach the disk path.
+            var webRoot = environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot");
+            var folder = Path.Combine(webRoot, "uploads", "evidence");
+            Directory.CreateDirectory(folder);
+
+            var fileName = $"initiative-{initiativeId}-{Guid.NewGuid():N}{extension.ToLowerInvariant()}";
+            savedPath = Path.Combine(folder, fileName);
+            await using (var stream = System.IO.File.Create(savedPath))
+            {
+                await file.CopyToAsync(stream, cancellationToken);
+            }
+
+            filePathOrUrl = $"/uploads/evidence/{fileName}";
+        }
+
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.UploadEvidence",
+            [
+                new SqlParameter("@InitiativeID", initiativeId),
+                new SqlParameter("@MilestoneSeqNo", (object?)request.MilestoneSeqNo ?? DBNull.Value),
+                new SqlParameter("@Title", request.Title.Trim()),
+                new SqlParameter("@ArtifactType", ToDbNull(request.ArtifactType)),
+                new SqlParameter("@FilePathOrURL", filePathOrUrl),
+                new SqlParameter("@Description", ToDbNull(request.Description))
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            // Nothing points at the file now, so do not leave it behind.
+            if (savedPath is not null)
+            {
+                System.IO.File.Delete(savedPath);
+            }
+
+            return BadRequest(new ApiErrorResponse(
+                failure,
+                result.ErrorMessage,
+                "Give the evidence a title, and link it to one of this initiative's milestones or to none."));
+        }
+
+        // The procedure reports the new ID only in its message: "..., new EvidenceID 4."
+        var message = result.Messages.LastOrDefault() ?? "Evidence uploaded.";
+        var match = NewEvidenceIdPattern().Match(message);
+        int? evidenceId = match.Success ? int.Parse(match.Groups[1].Value) : null;
+
+        return Created($"/api/innovation/initiatives/{initiativeId}", new { initiativeId, evidenceId, filePathOrUrl, message });
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Tools (used by the Training tab)
     // ---------------------------------------------------------------------------------------------
 
@@ -426,6 +570,9 @@ public sealed partial class InnovationController(ISqlExecutor sqlExecutor) : Con
 
     [GeneratedRegex(@"SeqNo\s*=\s*(\d+)")]
     private static partial Regex NewSeqNoPattern();
+
+    [GeneratedRegex(@"EvidenceID\s+(\d+)")]
+    private static partial Regex NewEvidenceIdPattern();
 
     /// <summary>Who an initiative belongs to, as far as access checks need to know.</summary>
     private sealed record InitiativeAccess(int? DeanId, bool IsOnTeam);

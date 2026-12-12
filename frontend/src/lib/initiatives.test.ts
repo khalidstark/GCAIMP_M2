@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  evidenceHref,
   initiativeTone,
   milestoneChip,
   todayIso,
   validateInitiative,
+  validateEvidence,
   validateMilestone,
+  type EvidenceDraft,
   type InitiativeDraft,
 } from './initiatives';
 
@@ -93,5 +96,53 @@ describe('milestoneChip', () => {
     [{ Status: 'Pending', IsOverdue: 'No' }, 'Pending', 'grey'],
   ])('%o shows "%s" in %s', (row, label, tone) => {
     expect(milestoneChip(row)).toEqual({ label, tone });
+  });
+});
+
+describe('validateEvidence', () => {
+  const FILE: EvidenceDraft = {
+    mode: 'file',
+    title: 'Lab survey',
+    description: '',
+    file: { name: 'survey.PDF', size: 2048 },
+    url: '',
+  };
+  const LINK: EvidenceDraft = { ...FILE, mode: 'link', file: null, url: 'https://drive.example.edu/survey' };
+
+  it('accepts a file of an allowed type, whatever the case of its extension', () => {
+    expect(validateEvidence(FILE)).toBeNull();
+  });
+
+  it('accepts an https link', () => {
+    expect(validateEvidence(LINK)).toBeNull();
+  });
+
+  it.each<[string, Partial<EvidenceDraft>, RegExp]>([
+    ['no title', { title: ' ' }, /title is empty/],
+    ['no file chosen', { file: null }, /No file is chosen/],
+    ['a script file', { file: { name: 'page.html', size: 10 } }, /'\.html' are not accepted/],
+    ['a file without extension', { file: { name: 'README', size: 10 } }, /'none' are not accepted/],
+    ['a file over 10 MB', { file: { name: 'big.zip', size: 10 * 1024 * 1024 + 1 } }, /larger than 10 MB/],
+  ])('refuses a file upload with %s', (_name, change, reason) => {
+    expect(validateEvidence({ ...FILE, ...change })?.reason).toMatch(reason);
+  });
+
+  it.each<[string, string, RegExp]>([
+    ['an empty link', '', /No link/],
+    ['a link without https', 'drive.example.edu/x', /not a web link/],
+    ['a javascript: link', 'javascript:alert(1)', /not a web link/],
+  ])('refuses %s', (_name, url, reason) => {
+    expect(validateEvidence({ ...LINK, url })?.reason).toMatch(reason);
+  });
+});
+
+describe('evidenceHref', () => {
+  it.each<[string, string | null]>([
+    ['/uploads/evidence/initiative-1-abc.pdf', '/uploads/evidence/initiative-1-abc.pdf'],
+    ['https://drive.example.edu/x', 'https://drive.example.edu/x'],
+    ['javascript:alert(1)', null],
+    ['C:\\files\\report.pdf', null],
+  ])('%s becomes %s', (value, href) => {
+    expect(evidenceHref(value)).toBe(href);
   });
 });

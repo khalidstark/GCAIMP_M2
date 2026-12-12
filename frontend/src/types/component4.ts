@@ -98,10 +98,24 @@ export interface InitiativeHeader {
   AssessmentID: number | null;
 }
 
+/** One row of dbo.ViewInitiativeEvidence. */
+export interface EvidenceRow {
+  EvidenceID: number;
+  Title: string;
+  ArtifactType: string | null;
+  MilestoneSeqNo: number | null;
+  MilestoneTitle: string | null;
+  UploadDate: string;
+  /** A server path such as /uploads/evidence/initiative-1-….pdf, or an https:// link. */
+  FilePathOrURL: string;
+}
+
 /** GET /api/innovation/initiatives/{id} */
 export interface InitiativeDetail {
   initiative: InitiativeHeader;
   milestones: MilestoneRow[];
+  /** Newest first. */
+  evidence: EvidenceRow[];
   /** 0–100, from dbo.CalculateInitiativeCompletion. */
   completionPct: number;
   /** True when the signed-in member may add and complete milestones. */
@@ -112,5 +126,13 @@ export interface InitiativeDetail {
 export interface MilestoneAdded {
   initiativeId: number;
   seqNo: number | null;
+  message: string;
+}
+
+/** POST /api/innovation/initiatives/{id}/evidence → 201 */
+export interface EvidenceUploaded {
+  initiativeId: number;
+  evidenceId: number | null;
+  filePathOrUrl: string;
   message: string;
 }

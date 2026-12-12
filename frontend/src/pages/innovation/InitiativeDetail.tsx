@@ -4,19 +4,21 @@ import { problemOf } from '../../api/component5';
 import { Notice, type NoticeState } from '../../components/Notice';
 import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/format';
-import { initiativeTone, milestoneChip } from '../../lib/initiatives';
+import { evidenceHref, initiativeTone, milestoneChip } from '../../lib/initiatives';
 import { useLoad } from '../../lib/useLoad';
+import { EvidenceForm } from './EvidenceForm';
 import { MilestoneForm } from './MilestoneForm';
 
 interface Props {
   initiativeId: number;
-  /** Called after a milestone changes, so the list can refresh its "% done". */
+  /** Called after a milestone or evidence changes, so the list can refresh its "% done". */
   onChanged?: () => void;
 }
 
 /**
- * The opened view of one initiative: its facts, a progress bar, and the milestone table
- * (spec: Initiatives b and e). Team instructors also get "Mark complete" and "Add milestone".
+ * The opened view of one initiative: its facts, a progress bar, the milestone table and the
+ * evidence list (spec: Initiatives b, c and e). Team instructors also get "Mark complete",
+ * "Add milestone" and "Add evidence".
  */
 export function InitiativeDetail({ initiativeId, onChanged }: Props) {
   const detail = useLoad(() => component4Api.initiative(initiativeId), [initiativeId]);
@@ -48,7 +50,7 @@ export function InitiativeDetail({ initiativeId, onChanged }: Props) {
     return <p className="muted">Loading the initiative…</p>;
   }
 
-  const { initiative, milestones, completionPct, canEdit } = detail.data;
+  const { initiative, milestones, evidence, completionPct, canEdit } = detail.data;
   const pct = Math.round(Number(completionPct));
   const done = milestones.filter((m) => m.Status === 'Completed').length;
 
@@ -150,6 +152,39 @@ export function InitiativeDetail({ initiativeId, onChanged }: Props) {
         )}
 
         {canEdit && <MilestoneForm initiativeId={initiativeId} onNotice={setNotice} onAdded={changed} />}
+
+        <h4>Evidence</h4>
+        {evidence.length === 0 ? (
+          <p className="empty">
+            {canEdit ? 'No evidence yet. Upload a file or paste a link below.' : 'No evidence has been uploaded yet.'}
+          </p>
+        ) : (
+          <ul className="audit-list" aria-label="Evidence">
+            {evidence.map((e) => {
+              const href = evidenceHref(e.FilePathOrURL);
+              return (
+                <li key={e.EvidenceID}>
+                  <span>
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer">{e.Title}</a>
+                    ) : (
+                      e.Title
+                    )}
+                    {e.ArtifactType && ` · ${e.ArtifactType}`}
+                  </span>
+                  <small>
+                    {e.MilestoneSeqNo ? `Milestone #${e.MilestoneSeqNo} · ${e.MilestoneTitle}` : 'Whole initiative'}
+                    {' · '}Uploaded {formatDate(e.UploadDate)}
+                  </small>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {canEdit && (
+          <EvidenceForm initiativeId={initiativeId} milestones={milestones} onNotice={setNotice} onUploaded={changed} />
+        )}
       </div>
     </div>
   );

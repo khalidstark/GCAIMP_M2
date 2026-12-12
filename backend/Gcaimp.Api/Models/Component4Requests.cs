@@ -32,3 +32,15 @@ public sealed record AddMilestoneRequest(
 /// Leave CompletionDate empty to use today's date.
 /// </summary>
 public sealed record CompleteMilestoneRequest(DateOnly? CompletionDate);
+
+/// <summary>
+/// Body of POST /api/innovation/initiatives/{id}/evidence, sent as a form (multipart/form-data)
+/// because it can carry a file. Give either File or Url, not both.
+/// </summary>
+public sealed record UploadEvidenceRequest(
+    [Required, MaxLength(150)] string Title,
+    [MaxLength(50)] string? ArtifactType,
+    [MaxLength(1000)] string? Description,
+    int? MilestoneSeqNo,
+    [MaxLength(1000)] string? Url,
+    IFormFile? File);

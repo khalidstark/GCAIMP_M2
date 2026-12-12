@@ -1,4 +1,5 @@
 import type {
+  EvidenceUploaded,
   InitiativeDetail,
   InitiativeRegistered,
   MilestoneAdded,
@@ -7,7 +8,7 @@ import type {
   SemesterRow,
   ToolRow,
 } from '../types/component4';
-import { send } from './component5';
+import { send, sendFormData } from './component5';
 
 type Message = { message: string };
 
@@ -33,6 +34,28 @@ export interface AddMilestoneBody {
   dueDate: string;
 }
 
+/** What the evidence form sends. Exactly one of `file` and `url` is set. */
+export interface EvidenceUpload {
+  title: string;
+  artifactType: string | null;
+  description: string | null;
+  milestoneSeqNo: number | null;
+  file: File | null;
+  url: string | null;
+}
+
+/** Builds the multipart form; the field names match UploadEvidenceRequest in Component4Requests.cs. */
+function evidenceForm(upload: EvidenceUpload): FormData {
+  const form = new FormData();
+  form.append('Title', upload.title);
+  if (upload.artifactType) form.append('ArtifactType', upload.artifactType);
+  if (upload.description) form.append('Description', upload.description);
+  if (upload.milestoneSeqNo !== null) form.append('MilestoneSeqNo', String(upload.milestoneSeqNo));
+  if (upload.file) form.append('File', upload.file);
+  if (upload.url) form.append('Url', upload.url);
+  return form;
+}
+
 // Calls to InnovationController (/api/innovation/...). `send` adds the sign-in cookie and turns a
 // failed response into an ApiError carrying the server's message, reason and fix steps.
 export const component4Api = {
@@ -53,4 +76,8 @@ export const component4Api = {
   /** Marks a milestone completed today. */
   completeMilestone: (initiativeId: number, seqNo: number) =>
     send<Message>(`/innovation/initiatives/${initiativeId}/milestones/${seqNo}/complete`, 'POST', {}),
+
+  // Evidence (sent as a form, because it can carry a file)
+  uploadEvidence: (initiativeId: number, upload: EvidenceUpload) =>
+    sendFormData<EvidenceUploaded>(`/innovation/initiatives/${initiativeId}/evidence`, evidenceForm(upload)),
 };

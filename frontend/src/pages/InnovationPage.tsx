@@ -5,6 +5,7 @@ import { useLoad } from '../lib/useLoad';
 import { INNOVATION_VIEW_LABELS, visibleInnovationViews, type InnovationViewKey } from '../lib/innovationViews';
 import { PageHead } from './curriculum/PageHead';
 import { MyInitiativesView } from './innovation/MyInitiativesView';
+import '../component4.css';
 
 interface Props {
   session: Session | null;

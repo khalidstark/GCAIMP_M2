@@ -27,6 +27,10 @@ function detail(overrides: Partial<Detail> = {}): Detail {
       { SeqNo: 1, Title: 'Write prompts', DueDate: '2026-03-15T00:00:00', CompletionDate: '2026-03-10T00:00:00', Status: 'Completed', IsOverdue: 'No' },
       { SeqNo: 2, Title: 'Pilot in one lab', DueDate: '2026-10-01T00:00:00', CompletionDate: null, Status: 'In Progress', IsOverdue: 'Yes' },
     ],
+    evidence: [
+      { EvidenceID: 4, Title: 'Lab survey', ArtifactType: 'Survey', MilestoneSeqNo: 2, MilestoneTitle: 'Pilot in one lab', UploadDate: '2026-11-02T00:00:00', FilePathOrURL: '/uploads/evidence/initiative-1-abc.pdf' },
+      { EvidenceID: 3, Title: 'Odd stored value', ArtifactType: null, MilestoneSeqNo: null, MilestoneTitle: null, UploadDate: '2026-10-01T00:00:00', FilePathOrURL: 'javascript:alert(1)' },
+    ],
     completionPct: 50,
     canEdit: true,
     ...overrides,
@@ -127,5 +131,21 @@ describe('InitiativeDetail', () => {
     await screen.findByText('Pilot in one lab');
     expect(screen.queryByRole('button', { name: 'Mark complete' })).not.toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Add milestone' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Add evidence' })).not.toBeInTheDocument();
+    // The dean still sees the evidence itself.
+    expect(screen.getByRole('link', { name: 'Lab survey' })).toBeInTheDocument();
+  });
+
+  it('links uploaded evidence but never turns an odd stored value into a link', async () => {
+    mockApi([detail()], () => json(500, null));
+    render(<InitiativeDetail initiativeId={1} />);
+
+    const link = await screen.findByRole('link', { name: 'Lab survey' });
+    expect(link).toHaveAttribute('href', '/uploads/evidence/initiative-1-abc.pdf');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.getByText(/Milestone #2 · Pilot in one lab/)).toBeInTheDocument();
+
+    expect(screen.getByText('Odd stored value')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Odd stored value' })).not.toBeInTheDocument();
   });
 });

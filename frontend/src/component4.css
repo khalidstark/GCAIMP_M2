@@ -1,0 +1,8 @@
+/* Component 4 (Innovation Initiatives & Training). Everything else reuses the shared styles. */
+
+/* "Upload a file" / "Paste a link" choice in the evidence form */
+.evidence-mode { border: 0; padding: 0; margin: 0; min-width: 0; }
+.evidence-mode legend { padding: 0; margin-bottom: 0.35rem; font-weight: 600; }
+.evidence-options { display: flex; flex-wrap: wrap; gap: 1.4rem; }
+.form-grid .evidence-options label { flex-direction: row; align-items: center; gap: 0.45rem; color: var(--text); font-weight: 500; cursor: pointer; }
+.form-grid .evidence-options input { padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--lav-strong); }

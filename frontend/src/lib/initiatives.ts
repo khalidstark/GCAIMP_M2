@@ -139,3 +139,75 @@ export function milestoneChip(row: Pick<MilestoneRow, 'Status' | 'IsOverdue'>): 
   if (row.Status === 'Delayed') return { label: 'Delayed', tone: 'amber' };
   return { label: row.Status, tone: 'grey' };
 }
+
+/** Mirrors MaxEvidenceBytes and AllowedEvidenceExtensions in InnovationController.cs. */
+export const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
+export const EVIDENCE_EXTENSIONS = [
+  '.pdf', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.csv', '.txt', '.png', '.jpg', '.jpeg', '.zip',
+] as const;
+
+/** What the instructor filled in on the evidence form. */
+export interface EvidenceDraft {
+  mode: 'file' | 'link';
+  title: string;
+  description: string;
+  file: { name: string; size: number } | null;
+  url: string;
+}
+
+/** Checks the evidence form before it is sent; the server applies the same rules again. */
+export function validateEvidence(draft: EvidenceDraft): ApiProblem | null {
+  const notUploaded = (reason: string, steps: string): ApiProblem => ({ message: 'Evidence not uploaded.', reason, steps });
+
+  const title = draft.title.trim();
+  if (!title) {
+    return notUploaded('The evidence title is empty.', 'Enter a short title, for example "Lab survey results".');
+  }
+  if (title.length > 150) {
+    return notUploaded(`The title is ${title.length} characters; the limit is 150.`, 'Shorten the title.');
+  }
+  if (draft.description.trim().length > 1000) {
+    return notUploaded('The description is longer than 1000 characters.', 'Shorten the description.');
+  }
+
+  if (draft.mode === 'file') {
+    if (!draft.file) {
+      return notUploaded('No file is chosen.', 'Choose the file to upload, or switch to "Paste a link".');
+    }
+    const dot = draft.file.name.lastIndexOf('.');
+    const extension = dot >= 0 ? draft.file.name.slice(dot).toLowerCase() : '';
+    if (!(EVIDENCE_EXTENSIONS as readonly string[]).includes(extension)) {
+      return notUploaded(
+        `Files of type '${extension || 'none'}' are not accepted.`,
+        `Upload one of: ${EVIDENCE_EXTENSIONS.join(', ')}.`,
+      );
+    }
+    if (draft.file.size > EVIDENCE_MAX_BYTES) {
+      return notUploaded('The file is larger than 10 MB.', 'Compress the file, or upload it elsewhere and paste a link.');
+    }
+    return null;
+  }
+
+  const url = draft.url.trim();
+  if (!url) {
+    return notUploaded('No link is given.', 'Paste a link to the evidence, or switch to "Upload a file".');
+  }
+  if (url.length > 1000) {
+    return notUploaded('The link is longer than 1000 characters.', 'Use a shorter link.');
+  }
+  if (!/^https?:\/\/\S+$/i.test(url)) {
+    return notUploaded(`'${url}' is not a web link.`, 'Paste a full link that starts with https:// (or http://).');
+  }
+  return null;
+}
+
+/**
+ * The href for a piece of evidence, or null when it should not be clickable. Only uploaded files
+ * and http(s) links are opened, so an odd value stored in the database (such as "javascript:…")
+ * is shown as text instead of becoming a link.
+ */
+export function evidenceHref(filePathOrUrl: string): string | null {
+  if (filePathOrUrl.startsWith('/uploads/')) return filePathOrUrl;
+  if (/^https?:\/\//i.test(filePathOrUrl)) return filePathOrUrl;
+  return null;
+}
