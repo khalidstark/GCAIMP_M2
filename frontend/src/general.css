@@ -74,6 +74,7 @@
 
 .general-form input,
 .general-form select,
+.general-form textarea,
 .general-inline-form input,
 .general-inline-form select {
   min-width: 0;
@@ -88,11 +89,45 @@
 
 .general-form input:focus,
 .general-form select:focus,
+.general-form textarea:focus,
 .general-inline-form input:focus,
 .general-inline-form select:focus {
   outline: none;
   border-color: var(--lav-strong);
   box-shadow: 0 0 0 3px rgba(245, 201, 59, 0.15);
+}
+
+.general-form textarea {
+  min-height: 92px;
+  resize: vertical;
+  font: inherit;
+}
+
+.general-table-wrap {
+  margin-top: 1rem;
+  overflow-x: auto;
+}
+
+.general-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 0.88rem;
+}
+
+.general-table th,
+.general-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.general-table th {
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .general-form-grid {

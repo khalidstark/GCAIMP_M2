@@ -30,7 +30,7 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         [FromBody] AddProgramRequest request,
         CancellationToken cancellationToken)
     {
-        await sqlExecutor.ExecuteAsync(
+        var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AddProgram",
             [
                 new SqlParameter("@Name", request.Name),
@@ -42,6 +42,14 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
             ],
             CommandType.StoredProcedure,
             cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Program not added.",
+                result.ErrorMessage,
+                "Verify the faculty and program details, then try again."));
+        }
 
         return Created(string.Empty, new { request.Name, request.FacultyID });
     }
@@ -94,7 +102,7 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         [FromBody] AddCourseRequest request,
         CancellationToken cancellationToken)
     {
-        await sqlExecutor.ExecuteAsync(
+        var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AddCourse",
             [
                 new SqlParameter("@CourseCode", request.CourseCode),
@@ -110,6 +118,14 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
             ],
             CommandType.StoredProcedure,
             cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Course not added.",
+                result.ErrorMessage,
+                "Use a unique course code and choose Core or Elective with valid details."));
+        }
 
         return Created(string.Empty, new { request.CourseCode, request.Title });
     }
