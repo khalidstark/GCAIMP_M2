@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { component5Api, problemOf, ROLES, type Session } from '../api/component5';
+import { component5Api, problemOf, ROLES, type ApiProblem, type Session } from '../api/component5';
 import { gcaimpApi } from '../api/gcaimp';
 import { Notice, type NoticeState } from '../components/Notice';
 import { useLoad } from '../lib/useLoad';
@@ -9,16 +9,6 @@ interface OfferingsPageProps {
 }
 
 function failure(error: unknown): NoticeState {
-  if (error instanceof Error) {
-    return {
-      kind: 'error',
-      problem: {
-        message: 'The action was not completed.',
-        reason: error.message.replace(/^"{|}"$/g, ''),
-        steps: 'Check the selected values and try again.',
-      },
-    };
-  }
   return { kind: 'error', problem: problemOf(error) };
 }
 
@@ -28,29 +18,44 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
   const isTa = session.roles.includes(ROLES.ta);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [selectedSemester, setSelectedSemester] = useState('');
+  const [taSemester, setTaSemester] = useState('');
 
   const semesters = useLoad(gcaimpApi.getSemesters, []);
   const faculties = useLoad(() => component5Api.faculties(), []);
   const courses = useLoad(gcaimpApi.getOfferingCourses, [], isAdmin);
   const instructors = useLoad(gcaimpApi.getOfferingInstructors, [], isAdmin);
   const teachingAssistants = useLoad(gcaimpApi.getOfferingTeachingAssistants, [], isAdmin);
-  const offerings = useLoad(
-    () => isInstructor
-      ? gcaimpApi.getMyInstructorOfferings(Number(selectedSemester))
-      : gcaimpApi.getMyTeachingAssistantOfferings(selectedSemester ? Number(selectedSemester) : undefined),
+  const instructorOfferings = useLoad(
+    () => gcaimpApi.getMyInstructorOfferings(Number(selectedSemester)),
     [selectedSemester],
-    (isInstructor || isTa) && selectedSemester !== '',
+    isInstructor && selectedSemester !== '',
   );
+  const taOfferings = useLoad(
+    () => gcaimpApi.getMyTeachingAssistantOfferings(taSemester ? Number(taSemester) : undefined),
+    [taSemester],
+    isTa,
+  );
+
+  const selectedSemesterRow = (semesters.data ?? []).find((s) => String(s.SemesterID) === selectedSemester);
+  const selectedSemesterLabel = selectedSemesterRow
+    ? `${String(selectedSemesterRow.Name)} ${String(selectedSemesterRow.AcademicYear)}`
+    : '';
+
+  const lookupError: ApiProblem | null =
+    semesters.error
+    ?? faculties.error
+    ?? (isAdmin ? (courses.error ?? instructors.error ?? teachingAssistants.error) : null);
 
   return (
     <div className="page-stack">
+      {lookupError && <Notice notice={{ kind: 'error', problem: lookupError }} onClose={() => undefined} />}
       <Notice notice={notice} onClose={() => setNotice(null)} />
 
-      {(isInstructor || isTa) && (
+      {isInstructor && (
         <section className="general-card">
           <div className="general-card-heading">
             <div>
-              <h2>{isInstructor ? 'My course offerings' : 'Supported course offerings'}</h2>
+              <h2>My course offerings</h2>
             </div>
           </div>
           <label className="general-inline-form">
@@ -66,33 +71,83 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
           </label>
           {selectedSemester && (
             <div className="general-table-wrap">
-              {offerings.loading ? <p role="status">Loading offerings…</p> : (
+              {instructorOfferings.loading ? <p role="status">Loading offerings…</p> : (
                 <table className="general-table">
                   <thead>
                     <tr>
                       <th>Course</th><th>Section</th><th>Semester</th><th>Mode</th><th>Students</th><th>Status</th>
-                      {isTa && <th>Instructor</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {(offerings.data ?? []).map((row, index) => (
+                    {(instructorOfferings.data ?? []).map((row, index) => (
                       <tr key={`${String(row.CourseCode)}-${String(row.SectionID)}-${index}`}>
                         <td>{String(row.CourseCode)} — {String(row.CourseTitle)}</td>
                         <td>{String(row.SectionID)}</td>
-                        <td>{String(row.Semester ?? `${row.Name ?? ''} ${row.AcademicYear ?? ''}`)}</td>
+                        <td>{String(row.Semester ?? (selectedSemesterLabel || '—'))}</td>
                         <td>{String(row.DeliveryMode ?? '—')}</td>
                         <td>{String(row.EnrolledCount ?? '—')}</td>
                         <td>{String(row.Status ?? '—')}</td>
-                        {isTa && <td>{String(row.InstructorName ?? '—')}</td>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
-              {offerings.error && <p role="alert">{offerings.error.message}. {offerings.error.reason} {offerings.error.steps}</p>}
-              {!offerings.loading && !offerings.error && (offerings.data?.length ?? 0) === 0 && <p>No offerings found for this semester.</p>}
+              {instructorOfferings.error && (
+                <Notice notice={{ kind: 'error', problem: instructorOfferings.error }} onClose={() => undefined} />
+              )}
+              {!instructorOfferings.loading && !instructorOfferings.error && (instructorOfferings.data?.length ?? 0) === 0 && (
+                <p>No offerings found for this semester.</p>
+              )}
             </div>
           )}
+        </section>
+      )}
+
+      {isTa && (
+        <section className="general-card">
+          <div className="general-card-heading">
+            <div>
+              <h2>Supported course offerings</h2>
+            </div>
+          </div>
+          <label className="general-inline-form">
+            Semester
+            <select value={taSemester} onChange={(event) => setTaSemester(event.target.value)} aria-label="Supported semester">
+              <option value="">All semesters</option>
+              {(semesters.data ?? []).map((semester) => (
+                <option key={String(semester.SemesterID)} value={String(semester.SemesterID)}>
+                  {String(semester.Name)} {String(semester.AcademicYear)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="general-table-wrap">
+            {taOfferings.loading ? <p role="status">Loading supported offerings…</p> : (
+              <table className="general-table">
+                <thead>
+                  <tr>
+                    <th>Course</th><th>Section</th><th>Semester</th><th>Instructor</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(taOfferings.data ?? []).map((row, index) => (
+                    <tr key={`${String(row.CourseCode)}-${String(row.SectionID)}-${index}`}>
+                      <td>{String(row.CourseCode)} — {String(row.CourseTitle)}</td>
+                      <td>{String(row.SectionID)}</td>
+                      <td>{String(row.Semester ?? '—')}</td>
+                      <td>{String(row.InstructorName ?? '—')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {taOfferings.error && (
+              <Notice notice={{ kind: 'error', problem: taOfferings.error }} onClose={() => undefined} />
+            )}
+            {!taOfferings.loading && !taOfferings.error && (taOfferings.data?.length ?? 0) === 0 && (
+              <p>No supported offerings found.</p>
+            )}
+          </div>
         </section>
       )}
 
@@ -100,6 +155,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
         <>
           <ProgramCourseForms
             faculties={faculties.data ?? []}
+            onCourseCreated={courses.reload}
             notice={(text) => setNotice({ kind: 'success', text })}
             onError={(error) => setNotice(failure(error))}
           />
@@ -108,6 +164,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
             courses={courses.data ?? []}
             instructors={instructors.data ?? []}
             teachingAssistants={teachingAssistants.data ?? []}
+            onSemesterCreated={semesters.reload}
             onSuccess={(text) => setNotice({ kind: 'success', text })}
             onError={(error) => setNotice(failure(error))}
           />
@@ -118,10 +175,12 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
 }
 function ProgramCourseForms({
   faculties,
+  onCourseCreated,
   notice,
   onError,
 }: {
   faculties: Record<string, unknown>[];
+  onCourseCreated: () => void;
   notice: (text: string) => void;
   onError: (error: unknown) => void;
 }) {
@@ -167,6 +226,7 @@ function ProgramCourseForms({
         minSelectionRule: course.minSelectionRule.trim() || null,
       });
       setCourse({ courseCode: '', title: '', description: '', creditHours: '', level: '', courseType: 'Core', defaultStudySemester: '', requiredForProgram: '', electivePool: '', minSelectionRule: '' });
+      onCourseCreated();
       notice('Course added successfully.');
     } catch (error) {
       onError(error);
@@ -220,6 +280,7 @@ function OfferingForms({
   courses,
   instructors,
   teachingAssistants,
+  onSemesterCreated,
   onSuccess,
   onError,
 }: {
@@ -227,6 +288,7 @@ function OfferingForms({
   courses: Record<string, unknown>[];
   instructors: Record<string, unknown>[];
   teachingAssistants: Record<string, unknown>[];
+  onSemesterCreated: () => void;
   onSuccess: (text: string) => void;
   onError: (error: unknown) => void;
 }) {
@@ -258,7 +320,10 @@ function OfferingForms({
             academicYear: semester.academicYear.trim(),
             startDate: semester.startDate,
             endDate: semester.endDate,
-          }).then(() => setSemester({ name: '', academicYear: '', startDate: '', endDate: '' })),
+          }).then(() => {
+            setSemester({ name: '', academicYear: '', startDate: '', endDate: '' });
+            onSemesterCreated();
+          }),
           'Semester added successfully.');
         }}>
           <h3>Add semester</h3>

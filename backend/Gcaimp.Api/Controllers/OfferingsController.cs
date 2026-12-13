@@ -220,20 +220,14 @@ public sealed class OfferingsController(ISqlExecutor sqlExecutor) : ControllerBa
 
         var rows = await sqlExecutor.QueryAsync(
             """
-            SELECT ot.CourseCode, c.Title AS CourseTitle,
-                   s.SemesterID, s.Name + ' ' + s.AcademicYear AS Semester,
-                   ot.SectionID, co.DeliveryMode, co.EnrolledCount, co.Status,
-                   m.FullName AS InstructorName
-            FROM dbo.Offering_TA ot
-            JOIN dbo.Course_Offering co ON co.CourseCode = ot.CourseCode
-                                       AND co.SemesterID = ot.SemesterID
-                                       AND co.SectionID = ot.SectionID
-            JOIN dbo.Course c ON c.CourseCode = co.CourseCode
-            JOIN dbo.Semester s ON s.SemesterID = co.SemesterID
-            JOIN dbo.Academic_Member m ON m.MemberID = co.InstructorID
-            WHERE ot.TAID = @TAID
-              AND (@SemesterID IS NULL OR co.SemesterID = @SemesterID)
-            ORDER BY s.StartDate DESC, co.CourseCode, co.SectionID
+            SELECT so.CourseCode, so.CourseTitle, so.Semester, so.SectionID, so.InstructorName
+            FROM dbo.ViewSupportedOfferings(@TAID) AS so
+            WHERE (@SemesterID IS NULL OR so.Semester = (
+                SELECT s.Name + ' ' + s.AcademicYear
+                FROM dbo.Semester AS s
+                WHERE s.SemesterID = @SemesterID
+            ))
+            ORDER BY so.CourseCode, so.SectionID
             """,
             [
                 new SqlParameter("@TAID", memberId),
@@ -243,9 +237,23 @@ public sealed class OfferingsController(ISqlExecutor sqlExecutor) : ControllerBa
         return Ok(rows);
     }
 
+    [Authorize(Roles = AppRoles.AcademicInstructor)]
     [HttpGet("instructors/{instructorId:int}/unmet-assessments")]
     public async Task<IActionResult> GetUnmetAssessments(int instructorId, CancellationToken cancellationToken)
     {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        if (memberId != instructorId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse(
+                "Access denied.",
+                "You can only view unmet assessments for your own offerings.",
+                "Request your own unmet assessments from the Learning Outcomes page."));
+        }
+
         var rows = await sqlExecutor.QueryAsync(
             "SELECT * FROM dbo.ViewUnmetAssessments(@InstructorID)",
             [new SqlParameter("@InstructorID", instructorId)],
@@ -253,6 +261,7 @@ public sealed class OfferingsController(ISqlExecutor sqlExecutor) : ControllerBa
         return Ok(rows);
     }
 
+    [Authorize(Roles = $"{AppRoles.CurriculumReviewer},{AppRoles.SystemAdmin}")]
     [HttpGet("accreditation/upcoming")]
     public async Task<IActionResult> GetUpcomingAccreditations(
         [FromQuery] int daysAhead = 90,
@@ -265,6 +274,7 @@ public sealed class OfferingsController(ISqlExecutor sqlExecutor) : ControllerBa
         return Ok(rows);
     }
 
+    [Authorize(Roles = $"{AppRoles.CurriculumReviewer},{AppRoles.SystemAdmin}")]
     [HttpGet("accreditation/overview")]
     public async Task<IActionResult> GetAccreditationOverview(CancellationToken cancellationToken)
     {

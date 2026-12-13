@@ -115,6 +115,22 @@ function toProblem(status: number, data: unknown): ApiProblem {
 
 export function problemOf(error: unknown): ApiProblem {
   if (error instanceof ApiError) return error.problem;
+  if (
+    typeof error === 'object'
+    && error !== null
+    && 'problem' in error
+    && typeof (error as { problem?: unknown }).problem === 'object'
+    && (error as { problem?: unknown }).problem !== null
+  ) {
+    const candidate = (error as { problem: Partial<ApiProblem> }).problem;
+    if (typeof candidate.message === 'string' && typeof candidate.reason === 'string') {
+      return {
+        message: candidate.message,
+        reason: candidate.reason,
+        steps: typeof candidate.steps === 'string' ? candidate.steps : '',
+      };
+    }
+  }
   return { message: 'The server is not reachable.', reason: String(error), steps: 'Start the backend API and try again.' };
 }
 

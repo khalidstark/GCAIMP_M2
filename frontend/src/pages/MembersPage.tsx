@@ -42,10 +42,12 @@ function ProfileSection({
   session,
   profile,
   onSessionChange,
+  onProfileUpdated,
 }: {
   session: Session;
   profile: MemberProfile | null;
   onSessionChange: (session: Session) => void;
+  onProfileUpdated: () => void;
 }) {
   const [notice, setNotice] = useState<NoticeState>(null);
   const [uploading, setUploading] = useState(false);
@@ -81,6 +83,7 @@ function ProfileSection({
     try {
       const result = await component5Api.uploadProfilePicture(file);
       onSessionChange({ ...session, profilePictureUrl: result.profilePictureUrl });
+      onProfileUpdated();
       setNotice({ kind: 'success', text: 'Your profile picture was updated.' });
     } catch (error) {
       setNotice({ kind: 'error', problem: problemOf(error) });
@@ -99,8 +102,8 @@ function ProfileSection({
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <div className="general-profile">
         <div className="general-profile-picture">
-          {profile?.profilePictureUrl || session.profilePictureUrl ? (
-            <img src={profile?.profilePictureUrl ?? session.profilePictureUrl ?? undefined} alt={`${session.fullName} profile`} />
+          {session.profilePictureUrl || profile?.profilePictureUrl ? (
+            <img src={session.profilePictureUrl ?? profile?.profilePictureUrl ?? undefined} alt={`${session.fullName} profile`} />
           ) : (
             <span aria-hidden="true">{session.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
           )}
@@ -416,6 +419,7 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
         session={session}
         profile={profile.data}
         onSessionChange={onSessionChange}
+        onProfileUpdated={profile.reload}
       />
 
       {isAdmin && (

@@ -395,7 +395,36 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(errorPopup.closest('.page-stack')).toBeNull();
     expect(errorPopup.parentElement?.parentElement).toBe(document.body);
     expect(errorPopup).toHaveTextContent('Evaluation failed');
+    expect(errorPopup).toHaveTextContent('Why:');
+    expect(errorPopup).toHaveTextContent('How to fix:');
     await user.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('hides upload and delete controls from Deans while allowing evaluations', async () => {
+    mocks.getMaterials.mockResolvedValue([makeMaterial(11, 'CS101', 'Database notes')]);
+    render(
+      <CurriculumRagPage
+        session={{
+          memberId: 8,
+          fullName: 'Dean User',
+          universityIdNo: 'D-100',
+          email: 'dean@giu-uni.de',
+          phone: null,
+          academicRank: 'Professor',
+          employmentStatus: 'Full-Time',
+          accountStatus: 'Active',
+          facultyId: 1,
+          roles: ['Dean'],
+          facultyName: 'Informatics',
+          profilePictureUrl: null,
+        }}
+      />,
+    );
+
+    await screen.findByRole('heading', { name: 'Database notes' });
+    expect(screen.queryByRole('button', { name: 'Upload & index' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove Database notes' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run evaluation' })).toBeInTheDocument();
   });
 });

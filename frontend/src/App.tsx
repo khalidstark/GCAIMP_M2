@@ -208,7 +208,7 @@ export default function App() {
           {activeTab === 'overview' && <OverviewPage shortcuts={tabs} onNavigate={(tab) => navigate(tab)} />}
           {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
-          {activeTab === 'curriculum-rag' && <CurriculumRagPage />}
+          {activeTab === 'curriculum-rag' && <CurriculumRagPage session={session} />}
           {activeTab === 'offerings' && session && <OfferingsPage session={session} />}
           {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
           {activeTab === 'innovation' && <InnovationPage session={session} />}

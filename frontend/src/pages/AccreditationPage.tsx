@@ -42,6 +42,7 @@ export function AccreditationPage() {
 
       {editing && (
         <UpdateReviewForm
+          key={String(editing.ReviewID)}
           review={editing}
           onCancel={() => setEditing(null)}
           onDone={done}

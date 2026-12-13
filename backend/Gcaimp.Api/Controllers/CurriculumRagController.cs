@@ -257,7 +257,7 @@ public sealed class CurriculumRagController(
 
         var courseCode = Convert.ToString(evalRows[0]["CourseCode"]) ?? string.Empty;
 
-        var result = await sqlExecutor.QueryAsync(
+        var result = await sqlExecutor.QueryWithResultAsync(
             "dbo.SubmitModificationProposal",
             [
                 new SqlParameter("@ProposerID", memberId),
@@ -275,7 +275,15 @@ public sealed class CurriculumRagController(
             CommandType.StoredProcedure,
             cancellationToken);
 
-        var proposalId = result.FirstOrDefault()?.GetValueOrDefault("ProposalID");
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Proposal creation failed.",
+                result.ErrorMessage,
+                "Verify the Curriculum Version, ProgramID, AssessmentID, and your Academic Instructor assignment, then try again."));
+        }
+
+        var proposalId = result.Rows.FirstOrDefault()?.GetValueOrDefault("ProposalID");
         if (proposalId is null)
         {
             return BadRequest(new ApiErrorResponse(

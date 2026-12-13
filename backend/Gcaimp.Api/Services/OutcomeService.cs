@@ -1211,7 +1211,7 @@ public sealed class OutcomeService(ISqlExecutor sqlExecutor)
         {
             return OutcomeResult<T>.Forbidden(
                 $"You are not assigned as an instructor for course '{courseCode}'.",
-                "Select one of the courses you teach (from GET /api/outcomes/my-courses) and try again.");
+                "Select one of the courses you teach in the Learning Outcomes page and try again.");
         }
 
         return null;
@@ -1252,7 +1252,7 @@ public sealed class OutcomeService(ISqlExecutor sqlExecutor)
         {
             return OutcomeResult<T>.Forbidden(
                 $"You are not the assigned instructor for '{courseCode}' section '{sectionId}' in semester {semesterId}.",
-                "Select one of your own course offerings from GET /api/outcomes/my-offerings.");
+                "Select one of your own course offerings in the Learning Outcomes page and try again.");
         }
 
         return null;
@@ -1280,7 +1280,7 @@ public sealed class OutcomeService(ISqlExecutor sqlExecutor)
             ? OutcomeResult<T>.NotFound(
                 "Program not found.",
                 $"No program exists with ProgramID {programId}.",
-                "Select an existing program from GET /api/curriculum/programs.")
+                "Select an existing program from the dropdown list and try again.")
             : null;
     }
 
