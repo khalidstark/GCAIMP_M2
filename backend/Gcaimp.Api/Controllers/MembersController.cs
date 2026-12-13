@@ -98,6 +98,24 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         return Ok(rows);
     }
 
+    [Authorize(Roles = AppRoles.SystemAdmin)]
+    [HttpGet("teaching-assistants")]
+    public async Task<IActionResult> GetTeachingAssistants(CancellationToken cancellationToken)
+    {
+        var rows = await sqlExecutor.QueryAsync(
+            """
+            SELECT m.MemberID, m.FullName, m.UniversityIDNo, ta.AssistantLevel,
+                   ta.SupervisorID, supervisor.FullName AS SupervisorName
+            FROM dbo.Teaching_Assistant ta
+            INNER JOIN dbo.Academic_Member m ON m.MemberID = ta.MemberID
+            LEFT JOIN dbo.Academic_Member supervisor ON supervisor.MemberID = ta.SupervisorID
+            WHERE m.AccountStatus = 'Active'
+            ORDER BY m.FullName
+            """,
+            cancellationToken: cancellationToken);
+        return Ok(rows);
+    }
+
     [HttpGet("{memberId:int}")]
     public async Task<IActionResult> GetMemberInfo(int memberId, CancellationToken cancellationToken)
     {

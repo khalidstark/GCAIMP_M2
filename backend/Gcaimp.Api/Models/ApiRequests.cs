@@ -75,6 +75,20 @@ public sealed record AddSemesterRequest(
     DateOnly StartDate,
     DateOnly EndDate);
 
+public sealed record CreateCourseOfferingRequest(
+    [Required, MaxLength(20)] string CourseCode,
+    [Range(1, int.MaxValue)] int SemesterID,
+    [Required, MaxLength(20)] string SectionID,
+    [Required, MaxLength(50)] string DeliveryMode,
+    [Range(0, int.MaxValue)] int EnrolledCount,
+    [Range(1, int.MaxValue)] int InstructorID);
+
+public sealed record AssignTeachingAssistantRequest(
+    [Required, MaxLength(20)] string CourseCode,
+    [Range(1, int.MaxValue)] int SemesterID,
+    [Required, MaxLength(20)] string SectionID,
+    [Range(1, int.MaxValue)] int TAID);
+
 public sealed record SubmitProposalRequest(
     [Required, MaxLength(150)] string Title,
     [Required, MaxLength(1000)] string Rationale,
