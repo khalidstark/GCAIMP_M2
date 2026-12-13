@@ -32,7 +32,7 @@ const COPY: Record<BannerTab, { title: string; lines: string[] }> = {
     ],
   },
   'curriculum-rag': {
-    title: 'Curriculum RAG',
+    title: 'AI Evaluation',
     lines: [
       'Course materials, ready to search.',
       'Organize and evaluate learning resources.',

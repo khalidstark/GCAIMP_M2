@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { gcaimpApi } from '../api/gcaimp';
 import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
 import {
@@ -40,6 +41,12 @@ interface UploadFileResult {
   fileName: string;
   status: UploadFileStatus;
   detail?: string;
+}
+
+interface RagToast {
+  kind: 'error' | 'success';
+  title: string;
+  message: string;
 }
 
 const EVALUATION_TYPES = [
@@ -301,7 +308,7 @@ export function CurriculumRagPage() {
     courseCode: '',
     ids: [],
   });
-  const [pageError, setPageError] = useState<string | null>(null);
+  const [toast, setToast] = useState<RagToast | null>(null);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
@@ -322,6 +329,35 @@ export function CurriculumRagPage() {
   useEffect(() => {
     activeCourseCodeRef.current = courseCode;
   }, [courseCode]);
+
+  function showError(message: string, title = 'Action could not be completed') {
+    setToast({ kind: 'error', title, message });
+  }
+
+  function showSuccess(message: string, title = 'Updated') {
+    setToast({ kind: 'success', title, message });
+  }
+
+  useEffect(() => {
+    if (!toast) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setToast(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    const timer = toast.kind === 'success'
+      ? window.setTimeout(() => setToast(null), 4500)
+      : undefined;
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [toast]);
 
   function updateSelectedMaterialIds(update: (current: number[]) => number[]) {
     setMaterialSelection((current) => ({
@@ -351,7 +387,7 @@ export function CurriculumRagPage() {
         setCourseCode((current) => current || courseOptions[0]?.code || '');
       })
       .catch((error: unknown) => {
-        if (active) setPageError(error instanceof Error ? error.message : 'Unable to load courses.');
+        if (active) showError(error instanceof Error ? error.message : 'Unable to load courses.', 'Unable to load courses');
       });
 
     return () => {
@@ -386,7 +422,7 @@ export function CurriculumRagPage() {
         );
       })
       .catch((error: unknown) => {
-        if (active) setPageError(error instanceof Error ? error.message : 'Unable to load course materials.');
+        if (active) showError(error instanceof Error ? error.message : 'Unable to load course materials.', 'Unable to load course materials');
       })
       .finally(() => {
         if (active) setDataLoaded(true);
@@ -430,7 +466,7 @@ export function CurriculumRagPage() {
     const fileInput = form.querySelector<HTMLInputElement>('input[name="file"]');
     const files = Array.from(fileInput?.files ?? []);
     if (files.length === 0) {
-      setPageError('Choose at least one material file to upload.');
+      showError('Choose at least one material file to upload.', 'No files selected');
       return;
     }
 
@@ -445,7 +481,7 @@ export function CurriculumRagPage() {
     }));
     setUploadResults(fileResults);
     setIsUploading(true);
-    setPageError(null);
+    setToast(null);
     try {
       const uploadedMaterialIds: number[] = [];
 
@@ -506,10 +542,11 @@ export function CurriculumRagPage() {
               : current);
           }
         } catch (error) {
-          setPageError(
+          showError(
             `Uploaded ${uploadedMaterialIds.length} of ${files.length} files, but could not refresh the material list: ${
               userErrorMessage(error, 'Refresh failed.')
             }`,
+            'Refresh failed',
           );
           return;
         }
@@ -518,13 +555,23 @@ export function CurriculumRagPage() {
       const failedCount = fileResults.filter((result) => result.status === 'failed').length;
       const unknownCount = fileResults.filter((result) => result.status === 'unknown').length;
       const notAttemptedCount = fileResults.filter((result) => result.status === 'not-attempted').length;
-      setPageError(
-        failedCount + unknownCount + notAttemptedCount > 0
-          ? `Indexed ${uploadedMaterialIds.length} of ${files.length} files. ${failedCount} failed, ${unknownCount} outcome(s) unknown, ${notAttemptedCount} not attempted. See batch results for details.`
-          : null,
-      );
+      if (failedCount + unknownCount + notAttemptedCount > 0) {
+        showError(
+          `Indexed ${uploadedMaterialIds.length} of ${files.length} files. ${failedCount} failed, ${unknownCount} outcome(s) unknown, ${notAttemptedCount} not attempted. See batch results for details.`,
+          'Upload partially completed',
+        );
+      } else if (uploadedMaterialIds.length > 0) {
+        showSuccess(
+          uploadedMaterialIds.length === 1
+            ? 'Uploaded and indexed 1 course material.'
+            : `Uploaded and indexed ${uploadedMaterialIds.length} course materials.`,
+          'Materials indexed',
+        );
+      } else {
+        setToast(null);
+      }
     } catch (error) {
-      setPageError(userErrorMessage(error, 'Material upload failed.'));
+      showError(userErrorMessage(error, 'Material upload failed.'), 'Upload failed');
     } finally {
       setUploadProgress(null);
       setIsUploading(false);
@@ -534,12 +581,13 @@ export function CurriculumRagPage() {
   async function handleDelete(material: CourseMaterial) {
     if (!window.confirm(`Remove "${material.title}" and its indexed content?`)) return;
     const requestedCourseCode = courseCode;
-    setPageError(null);
+    setToast(null);
     try {
       await curriculumRagApi.deleteMaterial(material.materialId);
       await refreshCourseData(requestedCourseCode);
+      showSuccess(`Removed "${material.title}" from the indexed library.`, 'Material removed');
     } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Material deletion failed.');
+      showError(error instanceof Error ? error.message : 'Material deletion failed.', 'Deletion failed');
     }
   }
 
@@ -548,21 +596,21 @@ export function CurriculumRagPage() {
     if (!courseCode) return;
     const requestedCourseCode = courseCode;
     if (!dataLoaded || materialSelection.courseCode !== requestedCourseCode) {
-      setPageError('Wait for the active course materials to finish loading before evaluating.');
+      showError('Wait for the active course materials to finish loading before evaluating.', 'Still loading');
       return;
     }
     if (selectedMaterialIds.length === 0) {
-      setPageError('Select at least one course material to use for evaluation.');
+      showError('Select at least one course material to use for evaluation.', 'No materials selected');
       return;
     }
     const availableIds = new Set(sourceMaterials.map((material) => material.materialId));
     if (selectedMaterialIds.some((id) => !availableIds.has(id))) {
-      setPageError('The selected materials are out of date. Refresh the active course and try again.');
+      showError('The selected materials are out of date. Refresh the active course and try again.', 'Materials out of date');
       return;
     }
 
     setIsEvaluating(true);
-    setPageError(null);
+    setToast(null);
     try {
       const request: {
         evaluationType: string;
@@ -577,8 +625,14 @@ export function CurriculumRagPage() {
       const created = await curriculumRagApi.runEvaluation(requestedCourseCode, request);
       const refreshed = await refreshCourseData(requestedCourseCode);
       if (refreshed) setSelectedEvaluationId(created.evaluationId);
+      showSuccess(
+        created.overallScore !== null && created.overallScore !== undefined
+          ? `Evaluation completed (Overall score: ${created.overallScore.toFixed(1)} / 100).`
+          : 'Evaluation completed and report selected.',
+        'Evaluation ready',
+      );
     } catch (error) {
-      setPageError(evaluationErrorMessage(error));
+      showError(evaluationErrorMessage(error), 'Evaluation failed');
     } finally {
       setIsEvaluating(false);
     }
@@ -602,7 +656,7 @@ export function CurriculumRagPage() {
               activeCourseCodeRef.current = nextCourseCode;
               setCourseCode(nextCourseCode);
               setDataLoaded(false);
-              setPageError(null);
+              setToast(null);
               setMaterials([]);
               setMaterialSelection({ courseCode: nextCourseCode, ids: [] });
               setEvaluations([]);
@@ -619,7 +673,29 @@ export function CurriculumRagPage() {
         </label>
       </section>
 
-      {pageError && <p className="rag-alert" role="alert">{pageError}</p>}
+      {toast && createPortal(
+        <div className="rag-toast-layer">
+          <div
+            className={`rag-toast rag-toast-${toast.kind}`}
+            role={toast.kind === 'error' ? 'alert' : 'status'}
+            aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+          >
+            <div className="rag-toast-body">
+              <strong>{toast.title}</strong>
+              <p>{toast.message}</p>
+            </div>
+            <button
+              type="button"
+              className="rag-toast-close"
+              onClick={() => setToast(null)}
+              aria-label="Dismiss notification"
+            >
+              ×
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {!courseCode && courses.length > 0 && (
         <p className="rag-alert">Choose a course to manage its materials and evaluations.</p>

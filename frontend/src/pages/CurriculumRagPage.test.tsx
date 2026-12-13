@@ -369,4 +369,33 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(screen.getByText('Evidence note:')).toBeInTheDocument();
     expect(screen.getByText(/A stack is a LIFO sequence/)).toBeInTheDocument();
   });
+
+  it('shows dismissible centered popups for evaluation updates and errors', async () => {
+    mocks.getMaterials.mockResolvedValue([makeMaterial(11, 'CS101', 'Database notes')]);
+    mocks.runEvaluation
+      .mockResolvedValueOnce({ evaluationId: 95, overallScore: 87.5 })
+      .mockRejectedValueOnce(new ApiError('Evaluation timed out.', 504));
+
+    const user = userEvent.setup();
+    render(<CurriculumRagPage />);
+
+    await screen.findByRole('checkbox', { name: /Database notes/ });
+    await user.click(screen.getByRole('button', { name: 'Run evaluation' }));
+
+    const successPopup = await screen.findByRole('status');
+    expect(successPopup.closest('.page-stack')).toBeNull();
+    expect(successPopup.parentElement?.parentElement).toBe(document.body);
+    expect(successPopup).toHaveTextContent('Evaluation ready');
+    expect(successPopup).toHaveTextContent('Overall score: 87.5 / 100');
+    await user.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByRole('status')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Run evaluation' }));
+    const errorPopup = await screen.findByRole('alert');
+    expect(errorPopup.closest('.page-stack')).toBeNull();
+    expect(errorPopup.parentElement?.parentElement).toBe(document.body);
+    expect(errorPopup).toHaveTextContent('Evaluation failed');
+    await user.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
