@@ -26,9 +26,13 @@ public sealed class CurriculumRagEvaluator(
     private const int MaxEvidenceChunksPerExam = 64;
     private const int DeliveredCandidatesPerQuery = 3;
     private const int TextbookCandidatesPerQuery = 2;
+    private const int PastExamCandidatesPerQuery = 3;
+    private const int PastExamContextChunksPerQuestion = 3;
+    private const int MaxPastExamContextChunksPerExam = 24;
     private const int ReciprocalRankFusionConstant = 60;
     private const string DeliveredEvidenceSource = "Delivered";
     private const string TextbookEvidenceSource = "Textbook";
+    private const string PreviouslyAssessedEvidenceSource = "PreviouslyAssessed";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -166,6 +170,8 @@ public sealed class CurriculumRagEvaluator(
                 .Select(m => m.LectureNumber)
                 .DefaultIfEmpty(0)
                 .Max();
+            var hasPastExamMaterials = materials.Any(m =>
+                string.Equals(m.Category, MaterialCategories.PastExam, StringComparison.OrdinalIgnoreCase));
 
             foreach (var exam in exams)
             {
@@ -178,6 +184,7 @@ public sealed class CurriculumRagEvaluator(
                     lectureCutoff,
                     materialTitleLookup,
                     selectedMaterialIds,
+                    hasPastExamMaterials,
                     cancellationToken);
                 examResults.Add(examResult);
             }
@@ -477,6 +484,7 @@ public sealed class CurriculumRagEvaluator(
         int lectureCutoff,
         IReadOnlyDictionary<int, string> materialTitleLookup,
         IReadOnlyList<int>? selectedMaterialIds,
+        bool hasPastExamMaterials,
         CancellationToken cancellationToken)
     {
         var examChunkRows = await sqlExecutor.QueryAsync(
@@ -566,6 +574,7 @@ public sealed class CurriculumRagEvaluator(
         }
 
         var searchCandidates = new List<ExamSearchCandidate>();
+        var pastExamCandidates = new List<ExamSearchCandidate>();
         for (var queryIndex = 0; queryIndex < retrievalQueries.Count; queryIndex++)
         {
             var query = retrievalQueries[queryIndex];
@@ -598,6 +607,58 @@ public sealed class CurriculumRagEvaluator(
                 queryIndex,
                 TextbookEvidenceSource,
                 textbookHits);
+
+            if (hasPastExamMaterials)
+            {
+                var pastExamHits = await vectorIndex.SearchAsync(
+                    courseCode,
+                    queryVectors[queryIndex],
+                    [MaterialCategories.PastExam],
+                    maxLectureNumber: null,
+                    limit: PastExamCandidatesPerQuery,
+                    cancellationToken: cancellationToken,
+                    materialIds: selectedMaterialIds);
+                AddSearchCandidates(
+                    pastExamCandidates,
+                    query,
+                    queryIndex,
+                    PreviouslyAssessedEvidenceSource,
+                    pastExamHits);
+            }
+        }
+
+        var rankedPastExamByQuestion = questions.ToDictionary(
+            question => question.QuestionNumber,
+            question => FuseSearchCandidates(pastExamCandidates
+                    .Where(candidate => candidate.QuestionNumber == question.QuestionNumber)
+                    .ToList())
+                .OrderByDescending(item => item.RrfScore)
+                .ThenByDescending(item => item.Hit.Score)
+                .ThenBy(item => item.Hit.ChunkId)
+                .ToList());
+        var pastExamContextByQuestion = questions.ToDictionary(
+            question => question.QuestionNumber,
+            _ => new List<FusedExamEvidence>());
+        var pastExamContextCount = 0;
+        for (var contextRank = 0;
+             contextRank < PastExamContextChunksPerQuestion && pastExamContextCount < MaxPastExamContextChunksPerExam;
+             contextRank++)
+        {
+            foreach (var question in questions)
+            {
+                var rankedContext = rankedPastExamByQuestion[question.QuestionNumber];
+                if (contextRank >= rankedContext.Count)
+                {
+                    continue;
+                }
+
+                pastExamContextByQuestion[question.QuestionNumber].Add(rankedContext[contextRank]);
+                pastExamContextCount++;
+                if (pastExamContextCount >= MaxPastExamContextChunksPerExam)
+                {
+                    break;
+                }
+            }
         }
 
         var evidencePlans = new List<ExamQuestionEvidencePlan>(questions.Count);
@@ -785,6 +846,23 @@ public sealed class CurriculumRagEvaluator(
                     $"  [ChunkID={hit.ChunkId} | {hit.Category} | {title} | Lecture={hit.LectureNumber} | Page/Slide={hit.PageOrSlideNo?.ToString() ?? "?"} | Supports={parts} | Score={hit.Score:F3}] {hit.TextContent}");
             }
 
+            prompt.AppendLine("Previously assessed in past exams (cite these only as historical assessment references, never as evidence of instruction):");
+            var pastExamContext = pastExamContextByQuestion[questionNumber];
+            if (pastExamContext.Count == 0)
+            {
+                prompt.AppendLine("  No matching past-exam references were retrieved.");
+            }
+            else
+            {
+                foreach (var evidence in pastExamContext)
+                {
+                    var hit = evidence.Hit;
+                    var title = materialTitleLookup.GetValueOrDefault(hit.MaterialId, $"Material {hit.MaterialId}");
+                    prompt.AppendLine(
+                        $"  [PastExam ChunkID={hit.ChunkId} | {title} | Page/Slide={hit.PageOrSlideNo?.ToString() ?? "?"}] {hit.TextContent}");
+                }
+            }
+
             prompt.AppendLine();
         }
 
@@ -797,9 +875,10 @@ public sealed class CurriculumRagEvaluator(
             You are evaluating exam readiness and missing instructional pieces.
             For each exam question, judge whether it was adequately taught in the DELIVERED slides & assignments (Lectures <= cutoff).
             If a topic only appears in the Reference Textbook (or not at all in delivered slides/assignments), flag it as MissingPiece or PartiallyCovered.
+            Past exams are historical-assessment references only. Use them only to identify topics previously assessed, return their IDs in previouslyAssessedChunkIds, and never treat them as proof that instruction was delivered or as a basis for the readiness score or coverage status.
             Some question parts may depend on earlier question statements; use only the stated dependency context and do not invent answers to earlier questions.
             If the prompt marks retrieval coverage as partial, do not treat unsearched parts or budget-omitted evidence as proof that the curriculum lacks coverage.
-            Cite only chunk IDs included in the prompt.
+            Use citedChunkIds only for instructional evidence and previouslyAssessedChunkIds only for the past-exam references listed for that question.
             Return ONLY valid JSON matching this exact schema:
             {
               "score": 0-100,
@@ -811,7 +890,8 @@ public sealed class CurriculumRagEvaluator(
                   "status": "Covered | PartiallyCovered | MissingPiece | DifficultyMismatch",
                   "explanation": "...",
                   "suggestedAction": "...",
-                  "citedChunkIds": [123]
+                  "citedChunkIds": [123],
+                  "previouslyAssessedChunkIds": [456]
                 }
               ]
             }
@@ -819,13 +899,26 @@ public sealed class CurriculumRagEvaluator(
 
         var raw = await llmClient.CompleteJsonAsync<LlmExamReport>(systemPrompt, prompt.ToString(), cancellationToken);
 
-        var questionFindings = (raw.QuestionFindings ?? []).Select(q => new ExamQuestionFinding(
-            q.QuestionNumber,
-            q.QuestionSummary ?? string.Empty,
-            q.Status ?? "PartiallyCovered",
-            q.Explanation ?? string.Empty,
-            q.SuggestedAction ?? string.Empty,
-            ResolveCitations(q.CitedChunkIds, allEvidenceLookup, materialTitleLookup))).ToList();
+        var questionFindings = (raw.QuestionFindings ?? []).Select(q =>
+        {
+            var questionPastExamLookup = pastExamContextByQuestion
+                .GetValueOrDefault(q.QuestionNumber, [])
+                .Select(item => item.Hit)
+                .ToDictionary(hit => hit.ChunkId);
+            return new ExamQuestionFinding(
+                q.QuestionNumber,
+                q.QuestionSummary ?? string.Empty,
+                q.Status ?? "PartiallyCovered",
+                q.Explanation ?? string.Empty,
+                q.SuggestedAction ?? string.Empty,
+                ResolveCitations(q.CitedChunkIds, allEvidenceLookup, materialTitleLookup))
+            {
+                PreviouslyAssessedCitations = ResolveCitations(
+                    q.PreviouslyAssessedChunkIds,
+                    questionPastExamLookup,
+                    materialTitleLookup)
+            };
+        }).ToList();
 
         return new ExamReadinessResult(
             exam.MaterialId,
@@ -1170,5 +1263,6 @@ public sealed class CurriculumRagEvaluator(
         public string? Explanation { get; set; }
         public string? SuggestedAction { get; set; }
         public List<long>? CitedChunkIds { get; set; }
+        public List<long>? PreviouslyAssessedChunkIds { get; set; }
     }
 }

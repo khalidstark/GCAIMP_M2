@@ -1,5 +1,7 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
 
+export const AI_RATE_LIMIT_MESSAGE = 'The AI provider limit was reached. Please wait before retrying.';
+
 export class ApiError extends Error {
   public readonly status: number;
 
@@ -14,6 +16,8 @@ export class ApiError extends Error {
 }
 
 async function getErrorMessage(response: Response): Promise<string> {
+  if (response.status === 429) return AI_RATE_LIMIT_MESSAGE;
+
   const body = await response.text();
   if (!body) return `Request failed with status ${response.status}`;
 

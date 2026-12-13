@@ -56,7 +56,7 @@ public sealed partial class MaterialIngestionService(
         var canonicalCategory = MaterialCategories.All.FirstOrDefault(
             c => string.Equals(c, category?.Trim(), StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException(
-                "Invalid category. Must be one of: Textbook, Slide, Assignment, Exam.",
+                "Invalid category. Must be one of: Textbook, Slide, Assignment, Exam, PastExam.",
                 nameof(category));
 
         var courseExists = await sqlExecutor.ExecuteScalarAsync<int?>(
@@ -233,7 +233,8 @@ public sealed partial class MaterialIngestionService(
                     WHEN 'Textbook' THEN 0
                     WHEN 'Slide' THEN 1
                     WHEN 'Assignment' THEN 2
-                    ELSE 3
+                    WHEN 'PastExam' THEN 3
+                    ELSE 4
                 END,
                 m.LectureNumber ASC,
                 m.MaterialID ASC
@@ -317,7 +318,8 @@ public sealed partial class MaterialIngestionService(
         int? explicitLectureNumber,
         CancellationToken cancellationToken)
     {
-        if (string.Equals(category, MaterialCategories.Textbook, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(category, MaterialCategories.Textbook, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(category, MaterialCategories.PastExam, StringComparison.OrdinalIgnoreCase))
         {
             return 0;
         }

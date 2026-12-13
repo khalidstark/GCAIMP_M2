@@ -68,6 +68,7 @@ export interface ExamQuestionFinding {
   explanation: string;
   suggestedAction: string;
   citations: RagCitation[];
+  previouslyAssessedCitations: RagCitation[];
 }
 
 export interface SlidesAndOrderingResult {

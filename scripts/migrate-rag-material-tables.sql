@@ -21,7 +21,7 @@ BEGIN TRY
             SemesterID           INT NULL REFERENCES dbo.Semester(SemesterID),
             UploadedByMemberID   INT NOT NULL REFERENCES dbo.Academic_Member(MemberID),
             Category             VARCHAR(30) NOT NULL
-                                 CHECK (Category IN ('Textbook', 'Slide', 'Assignment', 'Exam')),
+                                 CHECK (Category IN ('Textbook', 'Slide', 'Assignment', 'Exam', 'PastExam')),
             Title                VARCHAR(200) NOT NULL,
             LectureNumber        INT NOT NULL DEFAULT 0 CHECK (LectureNumber >= 0),
             FileName             VARCHAR(260) NOT NULL,

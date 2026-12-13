@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../api/client';
+import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
 import { CurriculumRagPage } from './CurriculumRagPage';
 
 const mocks = vi.hoisted(() => ({
@@ -76,6 +76,79 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('uploads a past exam with the PastExam category', async () => {
+    mocks.uploadMaterial.mockResolvedValueOnce({ materialId: 13 });
+    const user = userEvent.setup();
+    render(<CurriculumRagPage />);
+
+    await screen.findByRole('button', { name: 'Upload & index' });
+    await user.selectOptions(screen.getByLabelText('Category'), 'PastExam');
+    const file = new File(['past paper'], 'previous-midterm.pdf', { type: 'application/pdf' });
+    const fileInput = screen.getByLabelText('Material files') as HTMLInputElement;
+    await user.upload(fileInput, file);
+    fireEvent.submit(fileInput.closest('form')!);
+
+    await waitFor(() => expect(mocks.uploadMaterial).toHaveBeenCalledTimes(1));
+    const [, form] = mocks.uploadMaterial.mock.calls[0] as [string, FormData];
+    expect(form.get('category')).toBe('PastExam');
+    expect(form.get('file')).toHaveProperty('name', 'previous-midterm.pdf');
+  });
+
+  it('shows past-exam citations under a separate Previously assessed signal', async () => {
+    mocks.getEvaluations.mockResolvedValueOnce([{
+      evaluationId: 91,
+      courseCode: 'CS101',
+      semesterId: null,
+      requestedByMemberId: 5,
+      evaluationType: 'ExamReadiness',
+      status: 'Completed',
+      overallScore: 80,
+      summary: 'The current exam is mostly covered.',
+      findings: {
+        slidesAndOrdering: null,
+        examReadiness: [{
+          examMaterialId: 20,
+          examTitle: 'Current Midterm',
+          upToLectureNumber: 4,
+          score: 80,
+          summary: 'Mostly covered.',
+          questionFindings: [{
+            questionNumber: 1,
+            questionSummary: 'Write a JOIN query.',
+            status: 'Covered',
+            explanation: 'Covered in lecture material.',
+            suggestedAction: 'None',
+            citations: [],
+            previouslyAssessedCitations: [{
+              chunkId: 301,
+              materialId: 30,
+              materialTitle: 'Previous Midterm',
+              category: 'PastExam',
+              lectureNumber: 0,
+              pageOrSlideNo: 1,
+              sectionTitle: 'Joins',
+              score: 0.9,
+              excerpt: 'A previous paper asked students to write a JOIN query.',
+            }],
+          }],
+          isPartial: false,
+          uncoveredParts: [],
+        }],
+      },
+      createdAt: '2026-12-01T10:00:00Z',
+    }]);
+    const user = userEvent.setup();
+    render(<CurriculumRagPage />);
+
+    await screen.findByText('Current Midterm');
+    const previouslyAssessed = screen.getByText('Previously assessed · 1 past-exam excerpt');
+    await user.click(previouslyAssessed);
+
+    expect(await screen.findByText('Previous Midterm')).toBeInTheDocument();
+    expect(screen.getAllByText('Past exam')).toHaveLength(2);
+    expect(screen.getByText('A previous paper asked students to write a JOIN query.')).toBeInTheDocument();
+  });
+
   it('continues the batch after a file fails and reports partial success', async () => {
     mocks.uploadMaterial
       .mockRejectedValueOnce(new ApiError('Unsupported file', 422))
@@ -102,8 +175,9 @@ describe('CurriculumRagPage batch uploads', () => {
   });
 
   it('stops the batch after a rate limit and marks remaining files not attempted', async () => {
+    const rawProviderDetails = 'Quota exceeded for metric generate_content_free_tier_requests; retry in 31 seconds.';
     mocks.uploadMaterial.mockRejectedValueOnce(
-      new ApiError('Rate limited; retry in 30 seconds.', 429),
+      new ApiError(rawProviderDetails, 429),
     );
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
@@ -121,6 +195,7 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('2 not attempted');
     expect(mocks.uploadMaterial).toHaveBeenCalledTimes(1);
     expect(screen.getAllByText('Not attempted')).toHaveLength(2);
-    expect(screen.getByText(/Rate limited; retry in 30 seconds/)).toBeInTheDocument();
+    expect(screen.getByText(AI_RATE_LIMIT_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText(rawProviderDetails)).toBeNull();
   });
 });

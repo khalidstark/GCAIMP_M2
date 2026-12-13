@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { gcaimpApi } from '../api/gcaimp';
-import { ApiError } from '../api/client';
+import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
 import {
   curriculumRagApi,
   type CourseMaterial,
@@ -52,6 +52,15 @@ function rowValue(row: SqlRow, ...keys: string[]): string {
   return key ? String(row[key] ?? '') : '';
 }
 
+function materialCategoryLabel(category: string): string {
+  return category.toLowerCase() === 'pastexam' ? 'Past exam' : category;
+}
+
+function userErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.status === 429) return AI_RATE_LIMIT_MESSAGE;
+  return error instanceof Error ? error.message : fallback;
+}
+
 function CitationList({ citations }: { citations: RagCitation[] }) {
   if (citations.length === 0) {
     return <p className="rag-empty-inline">No source excerpts were attached.</p>;
@@ -63,10 +72,10 @@ function CitationList({ citations }: { citations: RagCitation[] }) {
         <article className="rag-citation" key={citation.chunkId}>
           <div className="rag-citation-heading">
             <strong>{citation.materialTitle}</strong>
-            <span className="rag-pill">{citation.category}</span>
+            <span className="rag-pill">{materialCategoryLabel(citation.category)}</span>
           </div>
           <p className="rag-citation-location">
-            Lecture {citation.lectureNumber}
+            {citation.category.toLowerCase() === 'pastexam' ? 'Past exam' : `Lecture ${citation.lectureNumber}`}
             {citation.pageOrSlideNo !== null ? ` · Page/slide ${citation.pageOrSlideNo}` : ''}
             {citation.sectionTitle ? ` · ${citation.sectionTitle}` : ''}
           </p>
@@ -82,12 +91,14 @@ function FindingCard({
   description,
   recommendation,
   citations,
+  previouslyAssessedCitations,
   severity,
 }: {
   title: string;
   description: string;
   recommendation: string;
   citations: RagCitation[];
+  previouslyAssessedCitations?: RagCitation[];
   severity?: string;
 }) {
   return (
@@ -102,6 +113,13 @@ function FindingCard({
         <summary>View {citations.length} source {citations.length === 1 ? 'excerpt' : 'excerpts'}</summary>
         <CitationList citations={citations} />
       </details>
+      {previouslyAssessedCitations && previouslyAssessedCitations.length > 0 && (
+        <details className="rag-evidence">
+          <summary>Previously assessed · {previouslyAssessedCitations.length} past-exam {previouslyAssessedCitations.length === 1 ? 'excerpt' : 'excerpts'}</summary>
+          <p className="muted">Historical assessment references only; they do not show whether course instruction covered this topic.</p>
+          <CitationList citations={previouslyAssessedCitations} />
+        </details>
+      )}
     </article>
   );
 }
@@ -201,6 +219,7 @@ function FindingsView({ evaluation }: { evaluation: CurriculumEvaluation }) {
               description={`${item.questionSummary} ${item.explanation}`}
               recommendation={item.suggestedAction}
               citations={item.citations}
+              previouslyAssessedCitations={item.previouslyAssessedCitations}
             />
           ))}
           {exam.uncoveredParts.length > 0 && (
@@ -373,7 +392,7 @@ export function CurriculumRagPage() {
           };
           setUploadResults([...fileResults]);
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Upload failed.';
+          const errorMessage = userErrorMessage(error, 'Upload failed.');
           const isRateLimited = error instanceof ApiError && error.status === 429;
           const outcomeUnknown = !(error instanceof ApiError) || error.status >= 500;
           fileResults[index] = {
@@ -413,7 +432,7 @@ export function CurriculumRagPage() {
         } catch (error) {
           setPageError(
             `Uploaded ${uploadedMaterialIds.length} of ${files.length} files, but could not refresh the material list: ${
-              error instanceof Error ? error.message : 'Refresh failed.'
+              userErrorMessage(error, 'Refresh failed.')
             }`,
           );
           return;
@@ -429,7 +448,7 @@ export function CurriculumRagPage() {
           : null,
       );
     } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Material upload failed.');
+      setPageError(userErrorMessage(error, 'Material upload failed.'));
     } finally {
       setUploadProgress(null);
       setIsUploading(false);
@@ -472,7 +491,7 @@ export function CurriculumRagPage() {
       await refreshCourseData();
       setSelectedEvaluationId(created.evaluationId);
     } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Evaluation could not be completed.');
+      setPageError(userErrorMessage(error, 'Evaluation could not be completed.'));
     } finally {
       setIsEvaluating(false);
     }
@@ -531,7 +550,7 @@ export function CurriculumRagPage() {
           <form className="rag-upload-form" onSubmit={handleUpload}>
             <div className="rag-form-heading">
               <strong>Add learning material</strong>
-              <span>Upload exams here with Category “Exam”, then select one below for exam readiness.</span>
+              <span>Upload the exam being evaluated as “Exam”; upload older papers as “Past exam” for historical context.</span>
             </div>
             <div className="rag-form-grid">
               <label>
@@ -541,6 +560,7 @@ export function CurriculumRagPage() {
                   <option value="Slide">Slides</option>
                   <option value="Assignment">Assignment</option>
                   <option value="Exam">Exam</option>
+                  <option value="PastExam">Past exam</option>
                 </select>
               </label>
               <label>
@@ -610,13 +630,13 @@ export function CurriculumRagPage() {
               <div className="rag-empty">
                 <span className="rag-empty-mark">＋</span>
                 <strong>No materials yet</strong>
-                <p>Upload course material to build the evidence base for evaluation.</p>
+                <p>Upload course materials and past exams to build the evidence and context used for evaluation.</p>
               </div>
             )}
             {materials.map((material) => (
               <article className="rag-material" key={material.materialId}>
                 <div className="rag-material-topline">
-                  <span className="rag-pill">{material.category}</span>
+                  <span className="rag-pill">{materialCategoryLabel(material.category)}</span>
                   <span className="rag-material-status">{material.vectorSyncStatus}</span>
                 </div>
                 <div className="rag-material-title">
@@ -639,7 +659,9 @@ export function CurriculumRagPage() {
                       ? material.lectureNumber > 0
                         ? `Cutoff: Lecture ${material.lectureNumber}`
                         : 'Cutoff: latest selected lecture'
-                      : `Lecture ${material.lectureNumber}`}
+                      : material.category.toLowerCase() === 'pastexam'
+                        ? 'Historical assessment · no lecture cutoff'
+                        : `Lecture ${material.lectureNumber}`}
                   </span>
                   <span>{material.pageOrSlideCount} pages/slides</span>
                   <span>{material.chunkCount} indexed chunks</span>
@@ -734,7 +756,7 @@ export function CurriculumRagPage() {
                 </div>
               </div>
               {sourceMaterials.length === 0 ? (
-                <p className="rag-empty-inline">Upload textbooks, slides, or assignments for this course to use as evidence.</p>
+                <p className="rag-empty-inline">Upload textbooks, slides, assignments, or past exams for this course to use in evaluation.</p>
               ) : (
                 <div className="rag-material-options" role="group" aria-label="Course materials to compare">
                   {sourceMaterials.map((material) => (
@@ -750,7 +772,11 @@ export function CurriculumRagPage() {
                       />
                       <span>
                         <strong>{material.title}</strong>
-                        <small>{material.category} · Lecture {material.lectureNumber} · {material.chunkCount} chunks</small>
+                        <small>
+                          {materialCategoryLabel(material.category)}
+                          {material.category.toLowerCase() === 'pastexam' ? '' : ` · Lecture ${material.lectureNumber}`}
+                          {` · ${material.chunkCount} chunks`}
+                        </small>
                       </span>
                     </label>
                   ))}

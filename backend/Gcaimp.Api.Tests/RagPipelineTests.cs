@@ -454,6 +454,15 @@ public sealed class CurriculumRagEvaluatorTests
                 ["LectureNumber"] = 6,
                 ["FilePath"] = null,
                 ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 30,
+                ["Category"] = "PastExam",
+                ["Title"] = "Previous Midterm",
+                ["LectureNumber"] = 0,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
             }
         ]);
         sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
@@ -473,6 +482,8 @@ public sealed class CurriculumRagEvaluatorTests
         var vectorIndex = new FakeVectorIndexService();
         vectorIndex.HitsToReturn.Add(new VectorSearchHit(
             101, 10, "CSEN501", "Slide", 3, 4, "Joins", 0.92f, "INNER JOIN combines matching rows."));
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            301, 30, "CSEN501", "PastExam", 0, 1, "Joins", 0.88f, "A previous exam asked students to write a JOIN query."));
 
         var llm = new FakeLlmClient
         {
@@ -510,7 +521,8 @@ public sealed class CurriculumRagEvaluatorTests
                       "status": "Covered",
                       "explanation": "Covered in Lecture 3.",
                       "suggestedAction": "None",
-                      "citedChunkIds": [101]
+                      "citedChunkIds": [101, 301],
+                      "previouslyAssessedChunkIds": [301]
                     },
                     {
                       "questionNumber": 2,
@@ -518,7 +530,8 @@ public sealed class CurriculumRagEvaluatorTests
                       "status": "MissingPiece",
                       "explanation": "Not delivered up to Lecture 6.",
                       "suggestedAction": "Move BCNF before Midterm or remove Q2.",
-                      "citedChunkIds": [999]
+                      "citedChunkIds": [999],
+                      "previouslyAssessedChunkIds": []
                     }
                   ]
                 }
@@ -540,7 +553,7 @@ public sealed class CurriculumRagEvaluatorTests
         var result = await evaluator.EvaluateAsync(
             "CSEN501",
             5,
-            new RunEvaluationRequest("ExamReadiness", MaterialIds: [10]));
+            new RunEvaluationRequest("ExamReadiness", MaterialIds: [10, 30]));
 
         Assert.Equal(77, result.EvaluationId);
         Assert.Equal(50m, result.OverallScore);
@@ -551,24 +564,33 @@ public sealed class CurriculumRagEvaluatorTests
         Assert.Equal(2, exam.QuestionFindings.Count);
         Assert.Single(exam.QuestionFindings[0].Citations);
         Assert.Equal(101, exam.QuestionFindings[0].Citations[0].ChunkId);
+        Assert.Single(exam.QuestionFindings[0].PreviouslyAssessedCitations);
+        Assert.Equal(301, exam.QuestionFindings[0].PreviouslyAssessedCitations[0].ChunkId);
         // Non-existent / stale chunk ID 999 cannot produce ghost citations
         Assert.Empty(exam.QuestionFindings[1].Citations);
 
         // Verify strict lecture cutoff and per-facet candidate limits were preserved.
         Assert.Contains(vectorIndex.SearchCalls, c => c.MaxLectureNumber == 6 && c.Categories.Contains("Slide"));
         Assert.Contains(vectorIndex.SearchCalls, c => c.MaxLectureNumber is null && c.Categories.Contains("Textbook"));
-        Assert.All(vectorIndex.SearchCalls, call => Assert.Equal([10], call.MaterialIds));
+        Assert.Contains(vectorIndex.SearchCalls, c =>
+            c.Categories.Contains(MaterialCategories.PastExam) &&
+            c.MaxLectureNumber is null &&
+            c.Limit == 3);
+        Assert.All(vectorIndex.SearchCalls, call => Assert.Equal([10, 30], call.MaterialIds));
         Assert.All(
             vectorIndex.SearchCalls.Where(c => c.Categories.Contains("Slide") || c.Categories.Contains("Assignment")),
             call => Assert.Equal(3, call.Limit));
         Assert.All(
             vectorIndex.SearchCalls.Where(c => c.Categories.Contains("Textbook")),
             call => Assert.Equal(2, call.Limit));
-        Assert.Equal(10, vectorIndex.SearchCalls.Count);
+        Assert.Equal(15, vectorIndex.SearchCalls.Count);
         Assert.Contains(embeddingClient.Inputs, text =>
             text.Contains("Question 1:", StringComparison.Ordinal) &&
             text.Contains("Normalize relation R to BCNF", StringComparison.Ordinal));
         Assert.Contains("Depends on earlier questions: 1.", llm.JsonCalls[1].UserPrompt);
+        Assert.Contains("Previously assessed in past exams", llm.JsonCalls[1].UserPrompt);
+        Assert.Contains("A previous exam asked students to write a JOIN query.", llm.JsonCalls[1].UserPrompt);
+        Assert.Contains("never treat them as proof that instruction was delivered", llm.JsonCalls[1].SystemPrompt);
         Assert.False(exam.IsPartial);
         Assert.Empty(exam.UncoveredParts);
     }
@@ -776,7 +798,112 @@ public sealed class CurriculumRagEvaluatorTests
             8,
             exam.UncoveredParts.Count(part =>
                 part.Reason.Contains("evidence limit", StringComparison.OrdinalIgnoreCase)));
-        Assert.Equal(82, vectorIndex.SearchCalls.Count);
+        Assert.Equal(41 * 2, vectorIndex.SearchCalls.Count);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_EnforcesPastExamContextBudget()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSEN501", ["Title"] = "Databases", ["Description"] = "DB Systems" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 20,
+                ["Category"] = "Exam",
+                ["Title"] = "Midterm Exam",
+                ["LectureNumber"] = 0,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 30,
+                ["Category"] = "PastExam",
+                ["Title"] = "Past Exams",
+                ["LectureNumber"] = 0,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?>
+            {
+                ["TextContent"] = string.Join(
+                    Environment.NewLine,
+                    Enumerable.Range(1, 9).Select(questionNumber => $"{questionNumber}. Topic {questionNumber}"))
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?>
+            {
+                ["EvaluationID"] = 79,
+                ["CreatedAt"] = new DateTime(2026, 12, 12, 12, 0, 0)
+            }
+        ]);
+
+        var plannerResponse = JsonSerializer.Serialize(new
+        {
+            questions = Enumerable.Range(1, 9)
+                .Select(questionNumber => new
+                {
+                    questionNumber,
+                    dependsOnQuestionNumbers = Array.Empty<int>(),
+                    facets = Array.Empty<object>()
+                })
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var vectorIndex = new FakeVectorIndexService();
+        var nextPastExamChunkId = 3000L;
+        vectorIndex.SearchResultsProvider = (_, categories, _) =>
+        {
+            if (!categories.Contains(MaterialCategories.PastExam))
+            {
+                return [];
+            }
+
+            var hits = Enumerable.Range(0, 3)
+                .Select(index =>
+                {
+                    var chunkId = nextPastExamChunkId++;
+                    return new VectorSearchHit(
+                        chunkId,
+                        30,
+                        "CSEN501",
+                        MaterialCategories.PastExam,
+                        0,
+                        index + 1,
+                        "Question",
+                        0.9f - index * 0.01f,
+                        $"Historical question context {chunkId}");
+                })
+                .ToList();
+            return hits;
+        };
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                plannerResponse,
+                """{"score":50,"summary":"Past assessments are context only.","questionFindings":[]}"""
+            }
+        };
+        var evaluator = new CurriculumRagEvaluator(
+            sql,
+            vectorIndex,
+            new FakeEmbeddingClient(),
+            llm,
+            new TextChunker(),
+            new DocumentTextExtractor(),
+            new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var prompt = llm.JsonCalls[1].UserPrompt;
+        Assert.Equal(24, prompt.Split("[PastExam ChunkID=", StringSplitOptions.None).Length - 1);
+        Assert.Contains("Previously assessed in past exams", prompt);
     }
 
     [Fact]
@@ -1223,6 +1350,13 @@ internal sealed class FakeSqlExecutor : ISqlExecutor
 
         return Task.FromResult<IReadOnlyList<Dictionary<string, object?>>>([]);
     }
+
+    public async Task<SqlQueryResult> QueryWithResultAsync(
+        string sql,
+        IEnumerable<SqlParameter>? parameters = null,
+        CommandType commandType = CommandType.StoredProcedure,
+        CancellationToken cancellationToken = default) =>
+        new(await QueryAsync(sql, parameters, commandType, cancellationToken), [], null);
 
     public Task<int> ExecuteAsync(
         string sql,

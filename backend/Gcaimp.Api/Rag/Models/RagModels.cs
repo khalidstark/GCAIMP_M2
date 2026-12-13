@@ -8,10 +8,11 @@ public static class MaterialCategories
     public const string Slide = "Slide";
     public const string Assignment = "Assignment";
     public const string Exam = "Exam";
+    public const string PastExam = "PastExam";
 
     public static readonly HashSet<string> All = new(StringComparer.OrdinalIgnoreCase)
     {
-        Textbook, Slide, Assignment, Exam
+        Textbook, Slide, Assignment, Exam, PastExam
     };
 }
 
@@ -133,7 +134,10 @@ public sealed record ExamQuestionFinding(
     string Status,
     string Explanation,
     string SuggestedAction,
-    IReadOnlyList<RagCitation> Citations);
+    IReadOnlyList<RagCitation> Citations)
+{
+    public IReadOnlyList<RagCitation> PreviouslyAssessedCitations { get; init; } = [];
+}
 
 public sealed record SlidesAndOrderingResult(
     decimal Score,

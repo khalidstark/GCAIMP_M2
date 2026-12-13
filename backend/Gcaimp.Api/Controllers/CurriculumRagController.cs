@@ -95,8 +95,8 @@ public sealed class CurriculumRagController(
                 }
 
                 return StatusCode(StatusCodes.Status429TooManyRequests, new ApiErrorResponse(
-                    "Material indexing was rate limited.",
-                    ex.Message,
+                    "The AI provider limit was reached.",
+                    "The AI provider temporarily limited this request.",
                     ex.RetryAfter is { } wait
                         ? $"Wait at least {Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))} seconds before retrying."
                         : "Wait a short time before retrying."));
@@ -169,6 +169,21 @@ public sealed class CurriculumRagController(
                 "Course not found.",
                 ex.Message,
                 "Verify the CourseCode and try again."));
+        }
+        catch (RagProviderException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            if (ex.RetryAfter is { } retryAfter)
+            {
+                Response.Headers["Retry-After"] = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                    .ToString(CultureInfo.InvariantCulture);
+            }
+
+            return StatusCode(StatusCodes.Status429TooManyRequests, new ApiErrorResponse(
+                "The AI provider limit was reached.",
+                "The AI provider temporarily limited this evaluation.",
+                ex.RetryAfter is { } wait
+                    ? $"Wait at least {Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))} seconds before retrying."
+                    : "Wait a short time before retrying."));
         }
         catch (ArgumentException ex)
         {
