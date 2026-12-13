@@ -14,7 +14,7 @@ public sealed partial class MaterialIngestionService(
     DocumentTextExtractor extractor,
     TextChunker chunker,
     IEmbeddingClient embeddingClient,
-    VectorSyncOutboxService outboxService,
+    IVectorIndexService vectorIndex,
     IWebHostEnvironment environment)
 {
     private const long MaxFileSizeBytes = 50 * 1024 * 1024;
@@ -147,7 +147,7 @@ public sealed partial class MaterialIngestionService(
                 var newMaterialId = Convert.ToInt32(insertedMaterialRows[0]["MaterialID"]);
                 var createdAt = Convert.ToDateTime(insertedMaterialRows[0]["UploadedAt"]);
 
-                var outboxChunks = new List<OutboxChunkVector>(chunks.Count);
+                var vectorPoints = new List<IndexedChunkPoint>(chunks.Count);
                 for (var i = 0; i < chunks.Count; i++)
                 {
                     var chunk = chunks[i];
@@ -172,41 +172,22 @@ public sealed partial class MaterialIngestionService(
                         CommandType.Text,
                         ct);
 
-                    outboxChunks.Add(new OutboxChunkVector(
+                    vectorPoints.Add(new IndexedChunkPoint(
                         chunkId,
+                        newMaterialId,
+                        courseCode.Trim(),
+                        canonicalCategory,
                         resolvedLectureNumber,
                         chunk.PageOrSlideNo,
                         chunk.SectionTitle,
-                        canonicalCategory,
                         embeddings[i]));
                 }
 
-                var outboxPayloadJson = JsonSerializer.Serialize(
-                    new OutboxUpsertPayload(embeddingClient.ModelName, outboxChunks, embeddingClient.ModelIdentity),
-                    JsonOptions);
-
-                await tx.ExecuteAsync(
-                    """
-                    INSERT INTO dbo.Vector_Sync_Outbox
-                        (MaterialID, CourseCode, Action, PayloadJson, Status)
-                    VALUES
-                        (@MaterialID, @CourseCode, 'Upsert', @PayloadJson, 'Pending');
-                    """,
-                    [
-                        new SqlParameter("@MaterialID", newMaterialId),
-                        new SqlParameter("@CourseCode", courseCode.Trim()),
-                        new SqlParameter("@PayloadJson", outboxPayloadJson)
-                    ],
-                    CommandType.Text,
-                    ct);
+                await vectorIndex.UpsertChunksAsync(vectorPoints, tx, ct);
 
                 return (newMaterialId, createdAt);
             }, cancellationToken);
 
-            // Immediate best-effort sync; the background outbox retries transient SQL Server failures.
-            await outboxService.TryProcessPendingAsync(cancellationToken);
-
-            var syncStatus = await GetLatestSyncStatusAsync(materialId, cancellationToken);
             return new CourseMaterialDto(
                 materialId,
                 courseCode.Trim(),
@@ -220,7 +201,7 @@ public sealed partial class MaterialIngestionService(
                 segments.Count,
                 outline,
                 chunks.Count,
-                syncStatus,
+                "Done",
                 uploadedAt);
         }
         catch
@@ -244,13 +225,7 @@ public sealed partial class MaterialIngestionService(
                    m.Category, m.Title, m.LectureNumber, m.FileName, m.ContentType,
                    m.PageOrSlideCount, m.ExtractedOutlineJson, m.UploadedAt,
                    (SELECT COUNT(*) FROM dbo.Material_Chunk c WHERE c.MaterialID = m.MaterialID) AS ChunkCount,
-                   ISNULL(
-                       (SELECT TOP 1 o.Status
-                        FROM dbo.Vector_Sync_Outbox o
-                        WHERE o.MaterialID = m.MaterialID
-                        ORDER BY o.OutboxID DESC),
-                       'Done'
-                   ) AS VectorSyncStatus
+                   CAST('Done' AS VARCHAR(20)) AS VectorSyncStatus
             FROM dbo.Course_Material m
             WHERE m.CourseCode = @CourseCode
             ORDER BY
@@ -294,27 +269,30 @@ public sealed partial class MaterialIngestionService(
 
     public async Task<bool> DeleteMaterialAsync(int materialId, CancellationToken cancellationToken = default)
     {
-        var rows = await sqlExecutor.QueryAsync(
-            "SELECT FilePath FROM dbo.Course_Material WHERE MaterialID = @MaterialID",
-            [new SqlParameter("@MaterialID", materialId)],
-            CommandType.Text,
-            cancellationToken);
-
-        if (rows.Count == 0)
+        var (deleted, relativePath) = await sqlExecutor.ExecuteInTransactionAsync(async (tx, ct) =>
         {
-            return false;
-        }
+            var rows = await tx.QueryAsync(
+                "SELECT FilePath FROM dbo.Course_Material WHERE MaterialID = @MaterialID",
+                [new SqlParameter("@MaterialID", materialId)],
+                CommandType.Text,
+                ct);
 
-        var relativePath = rows[0]["FilePath"] as string;
+            if (rows.Count == 0)
+            {
+                return (false, (string?)null);
+            }
 
-        // TR_Course_Material_AfterDelete_Outbox atomically inserts a 'Delete' entry into Vector_Sync_Outbox.
-        var affected = await sqlExecutor.ExecuteAsync(
-            "DELETE FROM dbo.Course_Material WHERE MaterialID = @MaterialID",
-            [new SqlParameter("@MaterialID", materialId)],
-            CommandType.Text,
-            cancellationToken);
+            await vectorIndex.DeleteByMaterialAsync(materialId, tx, ct);
+            var affected = await tx.ExecuteAsync(
+                "DELETE FROM dbo.Course_Material WHERE MaterialID = @MaterialID",
+                [new SqlParameter("@MaterialID", materialId)],
+                CommandType.Text,
+                ct);
 
-        if (affected == 0)
+            return (affected > 0, rows[0]["FilePath"] as string);
+        }, cancellationToken);
+
+        if (!deleted)
         {
             return false;
         }
@@ -329,7 +307,6 @@ public sealed partial class MaterialIngestionService(
             }
         }
 
-        await outboxService.TryProcessPendingAsync(cancellationToken);
         return true;
     }
 
@@ -372,22 +349,6 @@ public sealed partial class MaterialIngestionService(
         }
 
         return maxSlideLecture ?? 0;
-    }
-
-    private async Task<string> GetLatestSyncStatusAsync(int materialId, CancellationToken cancellationToken)
-    {
-        var status = await sqlExecutor.ExecuteScalarAsync<string>(
-            """
-            SELECT TOP 1 Status
-            FROM dbo.Vector_Sync_Outbox
-            WHERE MaterialID = @MaterialID
-            ORDER BY OutboxID DESC
-            """,
-            [new SqlParameter("@MaterialID", materialId)],
-            CommandType.Text,
-            cancellationToken);
-
-        return status ?? "Done";
     }
 
     private static string SanitizePathSegment(string value)

@@ -28,6 +28,14 @@ public sealed class SqlServerVectorIndexService(
         IReadOnlyList<IndexedChunkPoint> chunks,
         CancellationToken cancellationToken = default)
     {
+        await UpsertChunksAsync(chunks, sqlExecutor, cancellationToken);
+    }
+
+    public async Task UpsertChunksAsync(
+        IReadOnlyList<IndexedChunkPoint> chunks,
+        ISqlExecutor transactionExecutor,
+        CancellationToken cancellationToken = default)
+    {
         if (chunks.Count == 0)
         {
             return;
@@ -101,7 +109,7 @@ public sealed class SqlServerVectorIndexService(
                          source.LectureNumber, source.PageOrSlideNo, source.SectionTitle, source.Embedding);
                 """;
 
-            await sqlExecutor.ExecuteAsync(
+            await transactionExecutor.ExecuteAsync(
                 sql,
                 [new SqlParameter("@RowsJson", SqlDbType.NVarChar, -1) { Value = rowsJson }],
                 CommandType.Text,
@@ -245,9 +253,15 @@ public sealed class SqlServerVectorIndexService(
             .ToList();
     }
 
-    public async Task DeleteByMaterialAsync(int materialId, CancellationToken cancellationToken = default)
+    public Task DeleteByMaterialAsync(int materialId, CancellationToken cancellationToken = default) =>
+        DeleteByMaterialAsync(materialId, sqlExecutor, cancellationToken);
+
+    public async Task DeleteByMaterialAsync(
+        int materialId,
+        ISqlExecutor transactionExecutor,
+        CancellationToken cancellationToken = default)
     {
-        var stores = await sqlExecutor.QueryAsync(
+        var stores = await transactionExecutor.QueryAsync(
             $"""
             SELECT ModelIdentityHash, Dimensions, VectorTableName
             FROM {RegistryTable}
@@ -261,7 +275,7 @@ public sealed class SqlServerVectorIndexService(
             var store = CreateStoreKey(modelHash, dimensions);
             ValidateRegisteredTableName(row, store);
 
-            await sqlExecutor.ExecuteAsync(
+            await transactionExecutor.ExecuteAsync(
                 $"DELETE FROM dbo.[{store.TableName}] WHERE MaterialID = @MaterialID",
                 [new SqlParameter("@MaterialID", SqlDbType.Int) { Value = materialId }],
                 CommandType.Text,

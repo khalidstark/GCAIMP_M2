@@ -6,7 +6,6 @@ using Gcaimp.Api.Models;
 using Gcaimp.Api.Rag.Evaluation;
 using Gcaimp.Api.Rag.Ingestion;
 using Gcaimp.Api.Rag.Models;
-using Gcaimp.Api.Rag.VectorStore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -19,7 +18,6 @@ namespace Gcaimp.Api.Controllers;
 public sealed class CurriculumRagController(
     MaterialIngestionService ingestionService,
     CurriculumRagEvaluator evaluator,
-    VectorSyncOutboxService outboxService,
     ISqlExecutor sqlExecutor) : ControllerBase
 {
     [HttpGet("{courseCode}/materials")]
@@ -201,14 +199,6 @@ public sealed class CurriculumRagController(
             courseCode,
             proposalId = Convert.ToInt32(proposalId)
         });
-    }
-
-    [Authorize(Roles = AppRoles.SystemAdmin)]
-    [HttpPost("outbox/sync")]
-    public async Task<IActionResult> SyncOutbox(CancellationToken cancellationToken)
-    {
-        var processed = await outboxService.ProcessPendingAsync(cancellationToken);
-        return Ok(new { processed });
     }
 
     private bool TryGetCurrentMemberId(out int memberId)

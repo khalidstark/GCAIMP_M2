@@ -593,38 +593,6 @@ CREATE TABLE dbo.Vector_Index_Registry (
 );
 GO
 
-CREATE TABLE Vector_Sync_Outbox (
-    OutboxID        BIGINT IDENTITY(1,1) PRIMARY KEY,
-    MaterialID      INT NOT NULL,
-    CourseCode      VARCHAR(20) NOT NULL,
-    Action          VARCHAR(20) NOT NULL CHECK (Action IN ('Upsert', 'Delete')),
-    PayloadJson     NVARCHAR(MAX) NULL,
-    Status          VARCHAR(20) NOT NULL DEFAULT 'Pending'
-                    CHECK (Status IN ('Pending', 'Done', 'Failed')),
-    RetryCount      INT NOT NULL DEFAULT 0,
-    LastError       NVARCHAR(1000) NULL,
-    CreatedAt       DATETIME NOT NULL DEFAULT GETDATE(),
-    ProcessedAt     DATETIME NULL
-);
-GO
-
-CREATE INDEX IX_Vector_Sync_Outbox_Status_OutboxID
-    ON Vector_Sync_Outbox (Status, OutboxID);
-GO
-
-CREATE TRIGGER TR_Course_Material_AfterDelete_Outbox
-ON Course_Material
-AFTER DELETE
-AS
-BEGIN
-    SET NOCOUNT ON;
-
-    INSERT INTO Vector_Sync_Outbox (MaterialID, CourseCode, Action, Status)
-    SELECT d.MaterialID, d.CourseCode, 'Delete', 'Pending'
-    FROM deleted d;
-END;
-GO
-
 CREATE TABLE Curriculum_Evaluation (
     EvaluationID        INT IDENTITY(1,1) PRIMARY KEY,
     CourseCode          VARCHAR(20) NOT NULL REFERENCES Course(CourseCode) ON DELETE CASCADE,

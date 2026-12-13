@@ -77,19 +77,6 @@ public sealed record VectorSearchHit(
     float Score,
     string TextContent);
 
-public sealed record OutboxUpsertPayload(
-    string EmbeddingModel,
-    IReadOnlyList<OutboxChunkVector> Chunks,
-    string? EmbeddingModelIdentity = null);
-
-public sealed record OutboxChunkVector(
-    long ChunkId,
-    int LectureNumber,
-    int? PageOrSlideNo,
-    string? SectionTitle,
-    string Category,
-    float[] Vector);
-
 public sealed record CourseMaterialDto(
     int MaterialId,
     string CourseCode,

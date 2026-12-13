@@ -758,131 +758,6 @@ public sealed class CurriculumRagEvaluatorTests
     }
 }
 
-public sealed class VectorSyncOutboxServiceTests
-{
-    [Fact]
-    public async Task ProcessPendingAsync_ProcessesUpsertAndDelete_AndHandlesFailures()
-    {
-        var sql = new FakeSqlExecutor();
-        var vectorIndex = new FakeVectorIndexService();
-        var fakeEmbedding = new FakeEmbeddingClient();
-        var payload = JsonSerializer.Serialize(new OutboxUpsertPayload(
-            fakeEmbedding.ModelName,
-            [new OutboxChunkVector(501, 2, 1, "Intro", "Slide", [0.1f, 0.2f])],
-            fakeEmbedding.ModelIdentity),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-
-        sql.SetupQuery(q => q.Contains("FROM dbo.Vector_Sync_Outbox"), [
-            new Dictionary<string, object?>
-            {
-                ["OutboxID"] = 1L,
-                ["MaterialID"] = 10,
-                ["CourseCode"] = "CSEN501",
-                ["Action"] = "Upsert",
-                ["PayloadJson"] = payload,
-                ["RetryCount"] = 0
-            },
-            new Dictionary<string, object?>
-            {
-                ["OutboxID"] = 2L,
-                ["MaterialID"] = 11,
-                ["CourseCode"] = "CSEN501",
-                ["Action"] = "Delete",
-                ["PayloadJson"] = null,
-                ["RetryCount"] = 0
-            }
-        ]);
-        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
-            new Dictionary<string, object?>
-            {
-                ["MaterialID"] = 10,
-                ["Category"] = "Slide",
-                ["LectureNumber"] = 2
-            }
-        ]);
-
-        var service = new VectorSyncOutboxService(
-            sql, vectorIndex, fakeEmbedding, NullLogger<VectorSyncOutboxService>.Instance);
-
-        var processed = await service.ProcessPendingAsync();
-
-        Assert.Equal(2, processed);
-        Assert.Single(vectorIndex.UpsertedChunks);
-        Assert.Equal(501L, vectorIndex.UpsertedChunks[0].ChunkId);
-        Assert.Equal([11], vectorIndex.DeletedMaterials);
-        Assert.Equal(2, sql.ExecutedCommands.Count(c => c.Contains("SET Status = 'Done'")));
-
-        // Verify failure increments RetryCount and marks Failed
-        vectorIndex.ThrowOnDelete = true;
-        sql.SetupQuery(q => q.Contains("FROM dbo.Vector_Sync_Outbox"), [
-            new Dictionary<string, object?>
-            {
-                ["OutboxID"] = 3L,
-                ["MaterialID"] = 12,
-                ["CourseCode"] = "CSEN501",
-                ["Action"] = "Delete",
-                ["PayloadJson"] = null,
-                ["RetryCount"] = 0
-            }
-        ]);
-
-        var failedRunCount = await service.ProcessPendingAsync();
-        Assert.Equal(0, failedRunCount);
-        Assert.Contains(sql.ExecutedCommands, c => c.Contains("SET Status = 'Failed'") && c.Contains("RetryCount = RetryCount + 1"));
-    }
-
-    [Fact]
-    public async Task ProcessPendingAsync_ReembedsOutboxPayloadFromDifferentModelIdentity()
-    {
-        var sql = new FakeSqlExecutor();
-        var vectorIndex = new FakeVectorIndexService();
-        var fakeEmbedding = new FakeEmbeddingClient();
-        var stalePayload = JsonSerializer.Serialize(new OutboxUpsertPayload(
-            fakeEmbedding.ModelName,
-            [new OutboxChunkVector(501, 2, 1, "Intro", "Slide", [0.1f, 0.2f])],
-            "previous-model-identity"),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-
-        sql.SetupQuery(query => query.Contains("FROM dbo.Vector_Sync_Outbox", StringComparison.Ordinal), [
-            new Dictionary<string, object?>
-            {
-                ["OutboxID"] = 1L,
-                ["MaterialID"] = 10,
-                ["CourseCode"] = "CSEN501",
-                ["Action"] = "Upsert",
-                ["PayloadJson"] = stalePayload,
-                ["RetryCount"] = 0
-            }
-        ]);
-        sql.SetupQuery(query => query.Contains("FROM dbo.Course_Material", StringComparison.Ordinal), [
-            new Dictionary<string, object?>
-            {
-                ["MaterialID"] = 10,
-                ["Category"] = "Slide",
-                ["LectureNumber"] = 2
-            }
-        ]);
-        sql.SetupQuery(query => query.Contains("FROM dbo.Material_Chunk", StringComparison.Ordinal), [
-            new Dictionary<string, object?>
-            {
-                ["ChunkID"] = 501,
-                ["PageOrSlideNo"] = 1,
-                ["SectionTitle"] = "Intro",
-                ["TextContent"] = "Current material text."
-            }
-        ]);
-
-        var service = new VectorSyncOutboxService(
-            sql, vectorIndex, fakeEmbedding, NullLogger<VectorSyncOutboxService>.Instance);
-        var processed = await service.ProcessPendingAsync();
-
-        Assert.Equal(1, processed);
-        Assert.Equal([0.5f, 0.5f, 0.5f], vectorIndex.UpsertedChunks.Single().Vector);
-        Assert.Contains(sql.ExecutedCommands, command =>
-            command.Contains("UPDATE dbo.Material_Chunk", StringComparison.Ordinal));
-    }
-}
-
 public sealed class SqlServerVectorIndexServiceTests
 {
     [Fact]
@@ -897,6 +772,25 @@ public sealed class SqlServerVectorIndexServiceTests
         Assert.Contains(sql.ExecutedCommands, command =>
             command.Contains("VECTOR(3072, float16)", StringComparison.Ordinal));
         Assert.Contains(sql.ExecutedCommands, command =>
+            command.Contains("MERGE dbo.[RagVector_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UpsertChunksAsync_UsesProvidedTransactionForVectorRows()
+    {
+        var rootSql = new FakeSqlExecutor();
+        var transactionSql = new FakeSqlExecutor();
+        var service = new SqlServerVectorIndexService(new RagOptions(), rootSql);
+
+        await service.UpsertChunksAsync(
+            [new IndexedChunkPoint(1001, 101, "CSEN501", "Slide", 3, 2, "3NF", [1f, 0f, 0f])],
+            transactionSql);
+
+        Assert.Contains(rootSql.ExecutedCommands, command =>
+            command.Contains("CREATE TABLE dbo.[RagVector_", StringComparison.Ordinal));
+        Assert.Contains(transactionSql.ExecutedCommands, command =>
+            command.Contains("MERGE dbo.[RagVector_", StringComparison.Ordinal));
+        Assert.DoesNotContain(rootSql.ExecutedCommands, command =>
             command.Contains("MERGE dbo.[RagVector_", StringComparison.Ordinal));
     }
 
@@ -1035,6 +929,23 @@ public sealed class SqlServerVectorIndexServiceTests
         Assert.Contains(deleteCommands, command => command.Contains(previousStore, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task DeleteByMaterialAsync_UsesProvidedTransactionForVectorRows()
+    {
+        var modelHash = EmbeddingModelIdentity.Create(new RagOptions().Embedding);
+        var storeName = $"RagVector_{modelHash}_3";
+        var transactionSql = new FakeSqlExecutor();
+        transactionSql.SetupQuery(query => query.Contains("FROM dbo.Vector_Index_Registry", StringComparison.Ordinal), [
+            RegistryRow(modelHash, 3, "float32", storeName)
+        ]);
+        var service = new SqlServerVectorIndexService(new RagOptions(), new FakeSqlExecutor());
+
+        await service.DeleteByMaterialAsync(101, transactionSql);
+
+        Assert.Contains(transactionSql.ExecutedCommands, command =>
+            command == $"DELETE FROM dbo.[{storeName}] WHERE MaterialID = @MaterialID");
+    }
+
     private static Dictionary<string, object?> RegistryRow(
         string modelHash,
         int dimensions,
@@ -1137,10 +1048,8 @@ internal sealed class FakeEmbeddingClient : IEmbeddingClient
 internal sealed class FakeVectorIndexService : IVectorIndexService
 {
     public List<IndexedChunkPoint> UpsertedChunks { get; } = [];
-    public List<int> DeletedMaterials { get; } = [];
     public List<VectorSearchHit> HitsToReturn { get; } = [];
     public List<(string CourseCode, IReadOnlyCollection<string> Categories, int? MaxLectureNumber, int Limit)> SearchCalls { get; } = [];
-    public bool ThrowOnDelete { get; set; }
     public Func<float[], IReadOnlyCollection<string>, int?, IReadOnlyList<VectorSearchHit>>? SearchResultsProvider { get; set; }
 
     public Task UpsertChunksAsync(IReadOnlyList<IndexedChunkPoint> chunks, CancellationToken cancellationToken = default)
@@ -1148,6 +1057,12 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
         UpsertedChunks.AddRange(chunks);
         return Task.CompletedTask;
     }
+
+    public Task UpsertChunksAsync(
+        IReadOnlyList<IndexedChunkPoint> chunks,
+        ISqlExecutor transactionExecutor,
+        CancellationToken cancellationToken = default) =>
+        UpsertChunksAsync(chunks, cancellationToken);
 
     public Task<IReadOnlyList<VectorSearchHit>> SearchAsync(
         string courseCode,
@@ -1173,16 +1088,14 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
         return Task.FromResult<IReadOnlyList<VectorSearchHit>>(filtered);
     }
 
-    public Task DeleteByMaterialAsync(int materialId, CancellationToken cancellationToken = default)
-    {
-        if (ThrowOnDelete)
-        {
-            throw new InvalidOperationException("SQL vector index unavailable");
-        }
+    public Task DeleteByMaterialAsync(int materialId, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 
-        DeletedMaterials.Add(materialId);
-        return Task.CompletedTask;
-    }
+    public Task DeleteByMaterialAsync(
+        int materialId,
+        ISqlExecutor transactionExecutor,
+        CancellationToken cancellationToken = default) =>
+        DeleteByMaterialAsync(materialId, cancellationToken);
 }
 
 internal sealed class FakeSqlExecutor : ISqlExecutor

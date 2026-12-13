@@ -49,8 +49,6 @@ builder.Services.AddHttpClient<ILlmClient, OpenAiCompatibleLlmClient>(client =>
 builder.Services.AddSingleton<DocumentTextExtractor>();
 builder.Services.AddSingleton<TextChunker>();
 builder.Services.AddSingleton<IVectorIndexService, SqlServerVectorIndexService>();
-builder.Services.AddSingleton<VectorSyncOutboxService>();
-builder.Services.AddHostedService<VectorSyncBackgroundService>();
 builder.Services.AddScoped<MaterialIngestionService>();
 builder.Services.AddScoped<CurriculumRagEvaluator>();
 

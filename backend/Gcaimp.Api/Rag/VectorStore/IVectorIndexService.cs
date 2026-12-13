@@ -1,3 +1,4 @@
+using Gcaimp.Api.Data;
 using Gcaimp.Api.Rag.Models;
 
 namespace Gcaimp.Api.Rag.VectorStore;
@@ -6,6 +7,11 @@ public interface IVectorIndexService
 {
     Task UpsertChunksAsync(
         IReadOnlyList<IndexedChunkPoint> chunks,
+        CancellationToken cancellationToken = default);
+
+    Task UpsertChunksAsync(
+        IReadOnlyList<IndexedChunkPoint> chunks,
+        ISqlExecutor transactionExecutor,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<VectorSearchHit>> SearchAsync(
@@ -18,5 +24,10 @@ public interface IVectorIndexService
 
     Task DeleteByMaterialAsync(
         int materialId,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteByMaterialAsync(
+        int materialId,
+        ISqlExecutor transactionExecutor,
         CancellationToken cancellationToken = default);
 }
