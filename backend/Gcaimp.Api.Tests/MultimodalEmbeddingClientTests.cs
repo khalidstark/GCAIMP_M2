@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using Gcaimp.Api.Rag.Clients;
 using Gcaimp.Api.Rag.Configuration;
@@ -9,6 +10,35 @@ namespace Gcaimp.Api.Tests;
 
 public sealed class MultimodalEmbeddingClientTests
 {
+    [Fact]
+    public async Task EmbedDocumentsAsync_ReportsRateLimitAndRetryDelay()
+    {
+        using var httpClient = new HttpClient(new CapturingHandler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("{\"error\":\"quota exceeded\"}")
+            };
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+            return Task.FromResult(response);
+        }));
+        var options = new RagOptions
+        {
+            Embedding = new ProviderEndpointOptions(
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "test-api-key",
+                "gemini-embedding-2")
+        };
+        var client = new OpenAiCompatibleEmbeddingClient(httpClient, options);
+
+        var error = await Assert.ThrowsAsync<RagProviderException>(
+            () => client.EmbedDocumentsAsync([new EmbeddingInput("A chunk.")]));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(30), error.RetryAfter);
+        Assert.Contains("quota exceeded", error.Message);
+    }
+
     [Fact]
     public async Task EmbedQueriesAsync_SendsTextAndImageToGeminiNativeEndpoint()
     {

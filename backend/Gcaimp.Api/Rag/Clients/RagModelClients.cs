@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -20,7 +21,42 @@ public interface IEmbeddingClient
 public interface ILlmClient
 {
     Task<T> CompleteJsonAsync<T>(string systemPrompt, string userPrompt, CancellationToken cancellationToken = default);
-    Task<string> DescribeImagesAsync(IReadOnlyList<ExtractedImage> images, string context, CancellationToken cancellationToken = default);
+}
+
+public sealed class RagProviderException : Exception
+{
+    private RagProviderException(HttpStatusCode statusCode, TimeSpan? retryAfter, string message)
+        : base(message)
+    {
+        StatusCode = statusCode;
+        RetryAfter = retryAfter;
+    }
+
+    public HttpStatusCode StatusCode { get; }
+    public TimeSpan? RetryAfter { get; }
+
+    public static RagProviderException FromResponse(
+        string operation,
+        HttpResponseMessage response,
+        string body)
+    {
+        var retryAfter = response.Headers.RetryAfter?.Delta;
+        if (retryAfter is null && response.Headers.RetryAfter?.Date is { } retryAt)
+        {
+            retryAfter = retryAt - DateTimeOffset.UtcNow;
+        }
+
+        if (retryAfter < TimeSpan.Zero)
+        {
+            retryAfter = TimeSpan.Zero;
+        }
+
+        var details = body.Length <= 600 ? body : body[..600] + "...";
+        return new RagProviderException(
+            response.StatusCode,
+            retryAfter,
+            $"{operation} failed ({(int)response.StatusCode}): {details}");
+    }
 }
 
 public sealed class OpenAiCompatibleEmbeddingClient(HttpClient httpClient, RagOptions options) : IEmbeddingClient
@@ -132,8 +168,7 @@ public sealed class OpenAiCompatibleEmbeddingClient(HttpClient httpClient, RagOp
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                throw new InvalidOperationException(
-                    $"Embedding request to '{url}' failed ({(int)response.StatusCode}): {Truncate(body, 600)}");
+                throw RagProviderException.FromResponse($"Embedding request to '{url}'", response, body);
             }
 
             var parsed = JsonSerializer.Deserialize<EmbeddingResponse>(body, JsonOptions)
@@ -235,8 +270,7 @@ public sealed class OpenAiCompatibleEmbeddingClient(HttpClient httpClient, RagOp
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                throw new InvalidOperationException(
-                    $"Gemini embedding request to '{url}' failed ({(int)response.StatusCode}): {Truncate(body, 600)}");
+                throw RagProviderException.FromResponse($"Gemini embedding request to '{url}'", response, body);
             }
 
             var parsed = JsonSerializer.Deserialize<GeminiEmbeddingResponse>(body, JsonOptions)
@@ -349,60 +383,6 @@ public sealed class OpenAiCompatibleLlmClient(HttpClient httpClient, RagOptions 
             ?? throw new InvalidOperationException("Chat completion returned null JSON payload.");
     }
 
-    public async Task<string> DescribeImagesAsync(
-        IReadOnlyList<ExtractedImage> images,
-        string context,
-        CancellationToken cancellationToken = default)
-    {
-        if (images.Count == 0 || !options.EnableImageExtraction)
-        {
-            return string.Empty;
-        }
-
-        EnsureConfigured(options.Chat, "RAG_CHAT_API_KEY");
-
-        var contentParts = new List<object>
-        {
-            new
-            {
-                type = "text",
-                text = $"Transcribe and describe all diagrams, schemas, equations, tables, code, and visible text in these images from {context}. Be concise, factual, and preserve technical terms."
-            }
-        };
-
-        foreach (var image in images)
-        {
-            var dataUri = $"data:{image.MimeType};base64,{Convert.ToBase64String(image.Bytes)}";
-            contentParts.Add(new
-            {
-                type = "image_url",
-                image_url = new { url = dataUri }
-            });
-        }
-
-        var url = $"{options.Chat.BaseUrl.TrimEnd('/')}/chat/completions";
-        var payload = new
-        {
-            model = options.Chat.Model,
-            temperature = 0.1,
-            messages = new object[]
-            {
-                new
-                {
-                    role = "system",
-                    content = "You are an academic document transcription assistant. Extract all educational content from slide/page images accurately."
-                },
-                new
-                {
-                    role = "user",
-                    content = contentParts
-                }
-            }
-        };
-
-        return await SendChatCompletionAsync(url, options.Chat.ApiKey, payload, cancellationToken);
-    }
-
     private async Task<string> SendChatCompletionAsync(
         string url,
         string apiKey,
@@ -420,8 +400,7 @@ public sealed class OpenAiCompatibleLlmClient(HttpClient httpClient, RagOptions 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            throw new InvalidOperationException(
-                $"Chat completion request to '{url}' failed ({(int)response.StatusCode}): {Truncate(body, 600)}");
+            throw RagProviderException.FromResponse($"Chat completion request to '{url}'", response, body);
         }
 
         var parsed = JsonSerializer.Deserialize<ChatCompletionResponse>(body, JsonOptions)

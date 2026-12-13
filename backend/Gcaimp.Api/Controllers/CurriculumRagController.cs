@@ -1,8 +1,12 @@
 using System.Data;
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
 using System.Security.Claims;
 using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
 using Gcaimp.Api.Models;
+using Gcaimp.Api.Rag.Clients;
 using Gcaimp.Api.Rag.Evaluation;
 using Gcaimp.Api.Rag.Ingestion;
 using Gcaimp.Api.Rag.Models;
@@ -79,6 +83,50 @@ public sealed class CurriculumRagController(
                 "Invalid material upload.",
                 ex.Message,
                 "Check category, file type, and lecture number and try again."));
+        }
+        catch (RagProviderException ex)
+        {
+            if (ex.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                if (ex.RetryAfter is { } retryAfter)
+                {
+                    Response.Headers["Retry-After"] = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                        .ToString(CultureInfo.InvariantCulture);
+                }
+
+                return StatusCode(StatusCodes.Status429TooManyRequests, new ApiErrorResponse(
+                    "Material indexing was rate limited.",
+                    ex.Message,
+                    ex.RetryAfter is { } wait
+                        ? $"Wait at least {Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))} seconds before retrying."
+                        : "Wait a short time before retrying."));
+            }
+
+            return StatusCode(StatusCodes.Status502BadGateway, new ApiErrorResponse(
+                "The embedding provider could not index this material.",
+                ex.Message,
+                "Check the provider status and retry the failed file."));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new ApiErrorResponse(
+                "Material could not be indexed.",
+                ex.Message,
+                "Check that the file contains readable text or supported images, then retry."));
+        }
+        catch (HttpRequestException ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, new ApiErrorResponse(
+                "The embedding provider could not be reached.",
+                ex.Message,
+                "Check the network and provider availability, then retry the failed file."));
+        }
+        catch (SqlException ex)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, new ApiErrorResponse(
+                "The database could not save the material.",
+                ex.Message,
+                "Check the database connection and RAG schema, then retry the failed file."));
         }
     }
 

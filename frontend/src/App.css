@@ -601,6 +601,52 @@ th {
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
+.rag-upload-progress {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.rag-upload-results {
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.7rem;
+  font-size: 0.78rem;
+}
+
+.rag-upload-results ul {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rag-upload-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.rag-upload-result small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+
+.rag-upload-result-indexed > strong {
+  color: #15803d;
+}
+
+.rag-upload-result-failed > strong,
+.rag-upload-result-not-attempted > strong {
+  color: #b91c1c;
+}
+
+.rag-upload-result-unknown > strong {
+  color: #a16207;
+}
+
 .rag-primary-button:hover:not(:disabled) {
   background: #1e40af;
   transform: translateY(-1px);

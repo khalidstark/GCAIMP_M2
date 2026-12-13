@@ -159,11 +159,26 @@ public sealed class CurriculumRagEvaluator(
                 .Where(m => string.Equals(m.Category, MaterialCategories.Exam, StringComparison.OrdinalIgnoreCase))
                 .Where(m => request.ExamMaterialId is null || m.MaterialId == request.ExamMaterialId.Value)
                 .ToList();
+            var availableLectureCutoff = materials
+                .Where(m =>
+                    string.Equals(m.Category, MaterialCategories.Slide, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(m.Category, MaterialCategories.Assignment, StringComparison.OrdinalIgnoreCase))
+                .Select(m => m.LectureNumber)
+                .DefaultIfEmpty(0)
+                .Max();
 
             foreach (var exam in exams)
             {
+                var lectureCutoff = exam.LectureNumber > 0
+                    ? exam.LectureNumber
+                    : availableLectureCutoff;
                 var examResult = await EvaluateSingleExamAsync(
-                    trimmedCourse, exam, materialTitleLookup, selectedMaterialIds, cancellationToken);
+                    trimmedCourse,
+                    exam,
+                    lectureCutoff,
+                    materialTitleLookup,
+                    selectedMaterialIds,
+                    cancellationToken);
                 examResults.Add(examResult);
             }
         }
@@ -459,6 +474,7 @@ public sealed class CurriculumRagEvaluator(
     private async Task<ExamReadinessResult> EvaluateSingleExamAsync(
         string courseCode,
         MaterialRecord exam,
+        int lectureCutoff,
         IReadOnlyDictionary<int, string> materialTitleLookup,
         IReadOnlyList<int>? selectedMaterialIds,
         CancellationToken cancellationToken)
@@ -481,7 +497,7 @@ public sealed class CurriculumRagEvaluator(
             return new ExamReadinessResult(
                 exam.MaterialId,
                 exam.Title,
-                exam.LectureNumber,
+                lectureCutoff,
                 0m,
                 "No exam questions could be parsed from the uploaded exam.",
                 []);
@@ -557,7 +573,7 @@ public sealed class CurriculumRagEvaluator(
                 courseCode,
                 queryVectors[queryIndex],
                 [MaterialCategories.Slide, MaterialCategories.Assignment],
-                maxLectureNumber: exam.LectureNumber,
+                maxLectureNumber: lectureCutoff,
                 limit: DeliveredCandidatesPerQuery,
                 cancellationToken: cancellationToken,
                 materialIds: selectedMaterialIds);
@@ -705,7 +721,7 @@ public sealed class CurriculumRagEvaluator(
 
         var prompt = new StringBuilder();
         prompt.AppendLine($"Exam: {exam.Title} (MaterialID={exam.MaterialId})");
-        prompt.AppendLine($"Lecture Cutoff: Covers ONLY up to Lecture {exam.LectureNumber} (slides/assignments with LectureNumber > {exam.LectureNumber} were NOT delivered before this exam).");
+        prompt.AppendLine($"Lecture Cutoff: Covers ONLY up to Lecture {lectureCutoff} (slides/assignments with LectureNumber > {lectureCutoff} were NOT delivered before this exam).");
         prompt.AppendLine();
 
         foreach (var question in questionInputs)
@@ -814,7 +830,7 @@ public sealed class CurriculumRagEvaluator(
         return new ExamReadinessResult(
             exam.MaterialId,
             exam.Title,
-            exam.LectureNumber,
+            lectureCutoff,
             Math.Clamp(raw.Score, 0m, 100m),
             raw.Summary ?? string.Empty,
             questionFindings,
@@ -860,7 +876,7 @@ public sealed class CurriculumRagEvaluator(
         }
 
         await using var stream = File.OpenRead(fullPath);
-        var segments = await documentTextExtractor.ExtractRawAsync(
+        var segments = await documentTextExtractor.ExtractAsync(
             stream,
             Path.GetFileName(fullPath),
             cancellationToken);

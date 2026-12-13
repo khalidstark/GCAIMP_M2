@@ -180,15 +180,9 @@ public sealed class TextChunkerTests
 public sealed class DocumentTextExtractorTests
 {
     [Fact]
-    public async Task ExtractAsync_Pptx_ExtractsTextNotesAndEmbeddedImages()
+    public async Task ExtractAsync_Pptx_ExtractsTextNotesAndPreservesImagesWithoutChatCalls()
     {
-        var fakeLlm = new FakeLlmClient { VisionDescription = "ER diagram showing Student 1-to-N Enrollment." };
-        var options = new RagOptions
-        {
-            Chat = new ProviderEndpointOptions("https://example.test/v1", "test-key", "chat-model"),
-            EnableImageExtraction = true
-        };
-        var extractor = new DocumentTextExtractor(fakeLlm, options);
+        var extractor = new DocumentTextExtractor();
 
         using var ms = new MemoryStream();
         BuildSamplePptx(ms);
@@ -203,36 +197,14 @@ public sealed class DocumentTextExtractorTests
         Assert.Contains("Weak entities require an identifying relationship.", slide.Text);
         Assert.Contains("[Speaker Notes]", slide.Text);
         Assert.Contains("Remind students about cardinality notation.", slide.Text);
-        Assert.Contains("[Visual Content: ER diagram showing Student 1-to-N Enrollment.]", slide.Text);
-        Assert.Equal(1, fakeLlm.VisionCallCount);
-    }
-
-    [Fact]
-    public async Task ExtractRawAsync_Pptx_PreservesImagesWithoutCallingVision()
-    {
-        var fakeLlm = new FakeLlmClient { VisionDescription = "This should not be requested." };
-        var extractor = new DocumentTextExtractor(fakeLlm, new RagOptions
-        {
-            Chat = new ProviderEndpointOptions("https://example.test/v1", "test-key", "chat-model"),
-            EnableImageExtraction = true
-        });
-
-        using var stream = new MemoryStream();
-        BuildSamplePptx(stream);
-        stream.Position = 0;
-
-        var segments = await extractor.ExtractRawAsync(stream, "Exam.pptx");
-
-        Assert.Single(segments);
-        Assert.NotEmpty(segments[0].Images);
-        Assert.DoesNotContain("Visual Content:", segments[0].Text);
-        Assert.Equal(0, fakeLlm.VisionCallCount);
+        Assert.NotEmpty(slide.Images);
+        Assert.DoesNotContain("Visual Content:", slide.Text);
     }
 
     [Fact]
     public async Task ExtractAsync_Pdf_ExtractsPageText()
     {
-        var extractor = new DocumentTextExtractor(new FakeLlmClient(), new RagOptions());
+        var extractor = new DocumentTextExtractor();
         using var ms = new MemoryStream();
         var builder = new PdfDocumentBuilder();
         var page = builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
@@ -252,7 +224,7 @@ public sealed class DocumentTextExtractorTests
     [Fact]
     public async Task ExtractAsync_Docx_ExtractsHeadingsAndTables()
     {
-        var extractor = new DocumentTextExtractor(new FakeLlmClient(), new RagOptions());
+        var extractor = new DocumentTextExtractor();
         using var ms = new MemoryStream();
         using (var doc = WordprocessingDocument.Create(ms, WordprocessingDocumentType.Document, true))
         {
@@ -561,7 +533,7 @@ public sealed class CurriculumRagEvaluatorTests
             embeddingClient,
             llm,
             new TextChunker(),
-            new DocumentTextExtractor(llm, new RagOptions()),
+            new DocumentTextExtractor(),
             new FakeWebHostEnvironment(),
             NullLogger<CurriculumRagEvaluator>.Instance);
 
@@ -602,6 +574,89 @@ public sealed class CurriculumRagEvaluatorTests
     }
 
     [Fact]
+    public async Task EvaluateAsync_ExamReadiness_UsesLatestAvailableLectureWhenLegacyExamCutoffIsZero()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?>
+            {
+                ["CourseCode"] = "CSEN501",
+                ["Title"] = "Programming 3",
+                ["Description"] = "Advanced C++"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 10,
+                ["Category"] = "Slide",
+                ["Title"] = "Lecture 1",
+                ["LectureNumber"] = 1,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 19,
+                ["Category"] = "Slide",
+                ["Title"] = "Lecture 9",
+                ["LectureNumber"] = 9,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 20,
+                ["Category"] = "Exam",
+                ["Title"] = "prog3 half mid-term",
+                ["LectureNumber"] = 0,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?> { ["TextContent"] = "1. Explain polymorphism in C++." }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?>
+            {
+                ["EvaluationID"] = 90,
+                ["CreatedAt"] = new DateTime(2026, 12, 13, 12, 0, 0)
+            }
+        ]);
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """{"questions":[{"questionNumber":1,"dependsOnQuestionNumbers":[],"facets":[{"partId":"main","searchQuery":"Explain polymorphism in C++"}]}]}""",
+                """{"score":0,"summary":"No relevant evidence.","questionFindings":[]}"""
+            }
+        };
+        var vectorIndex = new FakeVectorIndexService();
+        var evaluator = new CurriculumRagEvaluator(
+            sql,
+            vectorIndex,
+            new FakeEmbeddingClient(),
+            llm,
+            new TextChunker(),
+            new DocumentTextExtractor(),
+            new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync(
+            "CSEN501",
+            5,
+            new RunEvaluationRequest("ExamReadiness", ExamMaterialId: 20));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.Equal(9, exam.UpToLectureNumber);
+        Assert.Contains(vectorIndex.SearchCalls, call =>
+            call.MaxLectureNumber == 9 && call.Categories.Contains("Slide"));
+        Assert.Contains("Lecture Cutoff: Covers ONLY up to Lecture 9", llm.JsonCalls[1].UserPrompt);
+    }
+
+    [Fact]
     public async Task EvaluateAsync_RejectsMaterialIdsOutsideTheSelectedCourse()
     {
         var sql = new FakeSqlExecutor();
@@ -626,7 +681,7 @@ public sealed class CurriculumRagEvaluatorTests
             new FakeEmbeddingClient(),
             new FakeLlmClient(),
             new TextChunker(),
-            new DocumentTextExtractor(new FakeLlmClient(), new RagOptions()),
+            new DocumentTextExtractor(),
             new FakeWebHostEnvironment(),
             NullLogger<CurriculumRagEvaluator>.Instance);
 
@@ -704,7 +759,7 @@ public sealed class CurriculumRagEvaluatorTests
             new FakeEmbeddingClient(),
             llm,
             new TextChunker(),
-            new DocumentTextExtractor(llm, new RagOptions()),
+            new DocumentTextExtractor(),
             new FakeWebHostEnvironment(),
             NullLogger<CurriculumRagEvaluator>.Instance);
 
@@ -780,7 +835,7 @@ public sealed class CurriculumRagEvaluatorTests
                 embedding,
                 llm,
                 new TextChunker(),
-                new DocumentTextExtractor(llm, new RagOptions()),
+                new DocumentTextExtractor(),
                 environment,
                 NullLogger<CurriculumRagEvaluator>.Instance);
 
@@ -788,7 +843,6 @@ public sealed class CurriculumRagEvaluatorTests
 
             Assert.Equal(2, embedding.QueryInputs.Count);
             Assert.All(embedding.QueryInputs, input => Assert.NotEmpty(input.Images ?? []));
-            Assert.Equal(0, llm.VisionCallCount);
         }
         finally
         {
@@ -1040,11 +1094,9 @@ internal sealed class FakeWebHostEnvironment : IWebHostEnvironment
 
 internal sealed class FakeLlmClient : ILlmClient
 {
-    public string VisionDescription { get; set; } = string.Empty;
     public string JsonResponse { get; set; } = "{}";
     public List<string> JsonResponses { get; } = [];
     public List<(string SystemPrompt, string UserPrompt)> JsonCalls { get; } = [];
-    public int VisionCallCount { get; private set; }
     private int _jsonResponseIndex;
 
     public Task<T> CompleteJsonAsync<T>(string systemPrompt, string userPrompt, CancellationToken cancellationToken = default)
@@ -1058,12 +1110,6 @@ internal sealed class FakeLlmClient : ILlmClient
             PropertyNameCaseInsensitive = true
         });
         return Task.FromResult(result!);
-    }
-
-    public Task<string> DescribeImagesAsync(IReadOnlyList<ExtractedImage> images, string context, CancellationToken cancellationToken = default)
-    {
-        VisionCallCount++;
-        return Task.FromResult(VisionDescription);
     }
 }
 

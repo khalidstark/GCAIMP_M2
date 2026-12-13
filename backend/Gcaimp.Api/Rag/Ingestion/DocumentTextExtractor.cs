@@ -2,40 +2,29 @@ using System.Text;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Presentation;
 using DocumentFormat.OpenXml.Wordprocessing;
-using Gcaimp.Api.Rag.Clients;
-using Gcaimp.Api.Rag.Configuration;
 using Gcaimp.Api.Rag.Models;
 using UglyToad.PdfPig;
 using A = DocumentFormat.OpenXml.Drawing;
 
 namespace Gcaimp.Api.Rag.Ingestion;
 
-public sealed class DocumentTextExtractor(ILlmClient llmClient, RagOptions options)
+public sealed class DocumentTextExtractor
 {
     private const int MinImageBytes = 5 * 1024;
-    private const int MaxImagesPerSegment = 4;
-    private const int MaxVisionSegmentsPerDocument = 25;
 
     public Task<IReadOnlyList<ExtractedSegment>> ExtractAsync(
         Stream fileStream,
         string fileName,
         CancellationToken cancellationToken = default) =>
-        ExtractCoreAsync(fileStream, fileName, describeImages: true, cancellationToken);
+        ExtractCoreAsync(fileStream, fileName, cancellationToken);
 
-    public Task<IReadOnlyList<ExtractedSegment>> ExtractRawAsync(
+    private static async Task<IReadOnlyList<ExtractedSegment>> ExtractCoreAsync(
         Stream fileStream,
         string fileName,
-        CancellationToken cancellationToken = default) =>
-        ExtractCoreAsync(fileStream, fileName, describeImages: false, cancellationToken);
-
-    private async Task<IReadOnlyList<ExtractedSegment>> ExtractCoreAsync(
-        Stream fileStream,
-        string fileName,
-        bool describeImages,
         CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        IReadOnlyList<ExtractedSegment> rawSegments = extension switch
+        return extension switch
         {
             ".pdf" => ExtractPdf(fileStream),
             ".pptx" => ExtractPptx(fileStream),
@@ -43,39 +32,6 @@ public sealed class DocumentTextExtractor(ILlmClient llmClient, RagOptions optio
             ".txt" or ".md" => await ExtractPlainTextAsync(fileStream, cancellationToken),
             _ => throw new ArgumentException($"Unsupported extension '{extension}'.", nameof(fileName))
         };
-
-        if (!describeImages || !options.EnableImageExtraction || string.IsNullOrWhiteSpace(options.Chat.ApiKey))
-        {
-            return rawSegments;
-        }
-
-        var enriched = new List<ExtractedSegment>(rawSegments.Count);
-        var visionCalls = 0;
-
-        foreach (var segment in rawSegments)
-        {
-            if (segment.Images.Count > 0 && visionCalls < MaxVisionSegmentsPerDocument)
-            {
-                visionCalls++;
-                var batch = segment.Images.Take(MaxImagesPerSegment).ToList();
-                var visualText = await llmClient.DescribeImagesAsync(
-                    batch,
-                    $"{fileName} (Page/Slide {segment.PageOrSlideNo})",
-                    cancellationToken);
-
-                var combinedText = string.IsNullOrWhiteSpace(visualText)
-                    ? segment.Text
-                    : $"{segment.Text}\n\n[Visual Content: {visualText}]".Trim();
-
-                enriched.Add(segment with { Text = combinedText });
-            }
-            else
-            {
-                enriched.Add(segment);
-            }
-        }
-
-        return enriched;
     }
 
     private static IReadOnlyList<ExtractedSegment> ExtractPdf(Stream stream)

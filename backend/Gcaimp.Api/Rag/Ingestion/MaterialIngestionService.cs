@@ -82,13 +82,13 @@ public sealed partial class MaterialIngestionService(
         var fullFilePath = Path.Combine(materialsDir, storedFileName);
         var relativeFilePath = $"/uploads/materials/{safeCourseDir}/{storedFileName}";
 
-        await using (var stream = File.Create(fullFilePath))
-        {
-            await file.CopyToAsync(stream, cancellationToken);
-        }
-
         try
         {
+            await using (var stream = File.Create(fullFilePath))
+            {
+                await file.CopyToAsync(stream, cancellationToken);
+            }
+
             IReadOnlyList<ExtractedSegment> segments;
             await using (var readStream = File.OpenRead(fullFilePath))
             {

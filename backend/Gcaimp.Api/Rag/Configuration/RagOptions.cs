@@ -16,7 +16,6 @@ public sealed class RagOptions
 
     public ProviderEndpointOptions Chat { get; init; } = new(DefaultGeminiBaseUrl, string.Empty, DefaultChatModel);
     public ProviderEndpointOptions Embedding { get; init; } = new(DefaultGeminiBaseUrl, string.Empty, DefaultEmbeddingModel);
-    public bool EnableImageExtraction { get; init; } = true;
 
     public static RagOptions FromEnvironment(IConfiguration? configuration = null)
     {
@@ -33,13 +32,10 @@ public sealed class RagOptions
         var embeddingApiKey = FirstNonEmpty(Read("RAG_EMBEDDING_API_KEY"), chatApiKey);
         var embeddingModel = FirstNonEmpty(Read("RAG_EMBEDDING_MODEL"), DefaultEmbeddingModel);
 
-        var enableImageExtraction = !bool.TryParse(Read("RAG_ENABLE_IMAGE_EXTRACTION"), out var parsedImg) || parsedImg;
-
         return new RagOptions
         {
             Chat = new ProviderEndpointOptions(chatBaseUrl, chatApiKey, chatModel),
-            Embedding = new ProviderEndpointOptions(embeddingBaseUrl, embeddingApiKey, embeddingModel),
-            EnableImageExtraction = enableImageExtraction
+            Embedding = new ProviderEndpointOptions(embeddingBaseUrl, embeddingApiKey, embeddingModel)
         };
     }
 

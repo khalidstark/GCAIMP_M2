@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { gcaimpApi } from '../api/gcaimp';
+import { ApiError } from '../api/client';
 import {
   curriculumRagApi,
   type CourseMaterial,
@@ -21,6 +22,23 @@ interface SemesterChoice {
   id: number;
   name: string;
   academicYear: string;
+}
+
+type UploadFileStatus = 'pending' | 'uploading' | 'indexed' | 'failed' | 'unknown' | 'not-attempted';
+
+const UPLOAD_STATUS_LABELS: Record<UploadFileStatus, string> = {
+  pending: 'Pending',
+  uploading: 'Uploading',
+  indexed: 'Indexed',
+  failed: 'Failed',
+  unknown: 'Outcome unknown',
+  'not-attempted': 'Not attempted',
+};
+
+interface UploadFileResult {
+  fileName: string;
+  status: UploadFileStatus;
+  detail?: string;
 }
 
 const EVALUATION_TYPES = [
@@ -216,6 +234,8 @@ export function CurriculumRagPage() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+  const [uploadResults, setUploadResults] = useState<UploadFileResult[]>([]);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const isLoading = Boolean(courseCode) && !dataLoaded;
 
@@ -314,21 +334,104 @@ export function CurriculumRagPage() {
     if (!courseCode) return;
 
     const form = event.currentTarget;
+    const fileInput = form.querySelector<HTMLInputElement>('input[name="file"]');
+    const files = Array.from(fileInput?.files ?? []);
+    if (files.length === 0) {
+      setPageError('Choose at least one material file to upload.');
+      return;
+    }
+
+    const fields = new FormData(form);
+    fields.delete('file');
+    if (files.length > 1) fields.set('title', '');
+    if (!fields.get('semesterId')) fields.delete('semesterId');
+
+    const fileResults: UploadFileResult[] = files.map((file) => ({
+      fileName: file.name,
+      status: 'pending',
+    }));
+    setUploadResults(fileResults);
     setIsUploading(true);
     setPageError(null);
     try {
-      const body = new FormData(form);
-      if (!body.get('semesterId')) body.delete('semesterId');
-      const uploadedMaterial = await curriculumRagApi.uploadMaterial(courseCode, body);
+      const uploadedMaterialIds: number[] = [];
+
+      for (const [index, file] of files.entries()) {
+        setUploadProgress(`Indexing file ${index + 1} of ${files.length}: ${file.name}`);
+        fileResults[index] = { ...fileResults[index], status: 'uploading', detail: 'Uploading and indexing…' };
+        setUploadResults([...fileResults]);
+        const body = new FormData();
+        fields.forEach((value, key) => body.append(key, value));
+        body.append('file', file, file.name);
+        try {
+          const uploadedMaterial = await curriculumRagApi.uploadMaterial(courseCode, body);
+          uploadedMaterialIds.push(uploadedMaterial.materialId);
+          fileResults[index] = {
+            ...fileResults[index],
+            status: 'indexed',
+            detail: `Indexed as material ${uploadedMaterial.materialId}.`,
+          };
+          setUploadResults([...fileResults]);
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : 'Upload failed.';
+          const isRateLimited = error instanceof ApiError && error.status === 429;
+          const outcomeUnknown = !(error instanceof ApiError) || error.status >= 500;
+          fileResults[index] = {
+            ...fileResults[index],
+            status: outcomeUnknown ? 'unknown' : 'failed',
+            detail: outcomeUnknown
+              ? `${errorMessage} Check the indexed library before retrying this file.`
+              : errorMessage,
+          };
+          setUploadResults([...fileResults]);
+
+          if (isRateLimited || outcomeUnknown) {
+            const reason = isRateLimited
+              ? 'Stopped because the model provider rate-limited the request.'
+              : 'Stopped because the upload outcome could not be confirmed.';
+            for (let remaining = index + 1; remaining < fileResults.length; remaining++) {
+              fileResults[remaining] = {
+                ...fileResults[remaining],
+                status: 'not-attempted',
+                detail: reason,
+              };
+            }
+            setUploadResults([...fileResults]);
+            break;
+          }
+        }
+      }
+
       form.reset();
       setUploadSemester('');
-      await refreshCourseData();
-      setSelectedMaterialIds((current) =>
-        current.includes(uploadedMaterial.materialId) ? current : [...current, uploadedMaterial.materialId],
+      if (uploadedMaterialIds.length > 0) {
+        try {
+          await refreshCourseData();
+          setSelectedMaterialIds((current) =>
+            [...new Set([...current, ...uploadedMaterialIds])],
+          );
+        } catch (error) {
+          setPageError(
+            `Uploaded ${uploadedMaterialIds.length} of ${files.length} files, but could not refresh the material list: ${
+              error instanceof Error ? error.message : 'Refresh failed.'
+            }`,
+          );
+          return;
+        }
+      }
+
+      const failedCount = fileResults.filter((result) => result.status === 'failed').length;
+      const unknownCount = fileResults.filter((result) => result.status === 'unknown').length;
+      const notAttemptedCount = fileResults.filter((result) => result.status === 'not-attempted').length;
+      setPageError(
+        failedCount + unknownCount + notAttemptedCount > 0
+          ? `Indexed ${uploadedMaterialIds.length} of ${files.length} files. ${failedCount} failed, ${unknownCount} outcome(s) unknown, ${notAttemptedCount} not attempted. See batch results for details.`
+          : null,
       );
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Material upload failed.');
     } finally {
+      setUploadProgress(null);
       setIsUploading(false);
     }
   }
@@ -464,18 +567,38 @@ export function CurriculumRagPage() {
                 </select>
               </label>
               <label className="rag-file-field">
-                Material file
+                Material files
                 <input
                   name="file"
                   type="file"
                   accept=".pdf,.pptx,.docx,.txt,.md"
+                  multiple
                   required
+                  disabled={isUploading}
+                  onChange={() => setUploadResults([])}
                 />
               </label>
             </div>
             <button className="rag-primary-button" type="submit" disabled={!courseCode || isUploading}>
-              {isUploading ? 'Indexing material…' : 'Upload & index'}
+              {isUploading ? 'Indexing files…' : 'Upload & index'}
             </button>
+            <p className="rag-upload-progress" aria-live="polite">
+              {uploadProgress ?? 'Select multiple files to upload them together; each filename becomes its title.'}
+            </p>
+            {uploadResults.length > 0 && (
+              <div className="rag-upload-results" role="region" aria-label="Batch upload results" aria-live="polite">
+                <strong>Batch results</strong>
+                <ul>
+                  {uploadResults.map((result, index) => (
+                    <li className={`rag-upload-result rag-upload-result-${result.status}`} key={`${index}-${result.fileName}`}>
+                      <span>{result.fileName}</span>
+                      <strong>{UPLOAD_STATUS_LABELS[result.status]}</strong>
+                      {result.detail && <small>{result.detail}</small>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </form>
 
           <div className="rag-material-list">
@@ -511,7 +634,13 @@ export function CurriculumRagPage() {
                   </button>
                 </div>
                 <div className="rag-material-meta">
-                  <span>Lecture {material.lectureNumber}</span>
+                  <span>
+                    {material.category.toLowerCase() === 'exam'
+                      ? material.lectureNumber > 0
+                        ? `Cutoff: Lecture ${material.lectureNumber}`
+                        : 'Cutoff: latest selected lecture'
+                      : `Lecture ${material.lectureNumber}`}
+                  </span>
                   <span>{material.pageOrSlideCount} pages/slides</span>
                   <span>{material.chunkCount} indexed chunks</span>
                 </div>

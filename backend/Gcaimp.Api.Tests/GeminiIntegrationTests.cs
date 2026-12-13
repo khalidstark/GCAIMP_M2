@@ -140,13 +140,6 @@ public sealed class GeminiIntegrationTests
         Assert.Single(imageQueryEmbedding);
         Assert.NotEmpty(imageQueryEmbedding[0]);
 
-        if (options.EnableImageExtraction)
-        {
-            var description = await llmClient.DescribeImagesAsync(
-                [new ExtractedImage(tinyPng, "image/png", "integration-pixel")],
-                "Gemini integration test image");
-            Assert.False(string.IsNullOrWhiteSpace(description));
-        }
     }
 
     private static string FindEnvironmentRoot()
