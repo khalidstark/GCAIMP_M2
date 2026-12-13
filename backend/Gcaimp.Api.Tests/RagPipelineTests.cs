@@ -175,6 +175,67 @@ public sealed class TextChunkerTests
 
         Assert.Equal([1, 2], questionNumbers);
     }
+
+    [Fact]
+    public void ChunkSegments_SkipsDegenerateStubs_WhilePreservingFallbackForTinyDocs()
+    {
+        var chunker = new TextChunker();
+        var segments = new[]
+        {
+            new ExtractedSegment(1, "Cover", "}14", []),
+            new ExtractedSegment(2, "Scratch", "Scratch paper", []),
+            new ExtractedSegment(3, "Stacks", "A stack is a LIFO abstract data type supporting push and pop operations.", [])
+        };
+
+        var chunks = chunker.ChunkSegments(segments);
+        var single = Assert.Single(chunks);
+        Assert.Equal(3, single.PageOrSlideNo);
+        Assert.Contains("LIFO", single.TextContent);
+
+        var tinyOnly = chunker.ChunkSegments([new ExtractedSegment(1, "Stub", "}14", [])]);
+        Assert.Single(tinyOnly);
+    }
+
+    [Fact]
+    public void SplitExamQuestions_SplitsExerciseHeadersAndIgnoresCoverInstructionsAndSolutions()
+    {
+        var chunker = new TextChunker();
+        var examText = """
+            Instructions:
+            1) Duration of the exam: 180 minutes.
+            2) No books are permitted.
+            Exercise 1 (25 Marks)
+            a) Insert numbers into a binary search tree:
+            1. Draw the tree.
+            2. Compute minimum height.
+            Exercise 2 (15 Marks)
+            Create moveHeadNearTail for a singly linked list.
+            Solution Exercise 2:
+            Exercise 3 (15 Marks)
+            Implement findMiddle recursively for a doubly linked list.
+            """;
+
+        var questions = chunker.SplitExamQuestions(examText);
+        Assert.Equal([1, 2, 3], questions.Select(q => q.QuestionNumber));
+        Assert.Contains("binary search tree", questions[0].QuestionText);
+        Assert.Contains("moveHeadNearTail", questions[1].QuestionText);
+        Assert.Contains("findMiddle", questions[2].QuestionText);
+    }
+
+    [Fact]
+    public void SplitExamQuestions_SplitsLegacySpaceStrippedInlineExercises()
+    {
+        var chunker = new TextChunker();
+        var legacyText =
+            "Page0Instructions:1)Duration:180min." +
+            "Page1Exercise1(25Marks)Supposeyouinsertonabinarysearchtree" +
+            "Page3Exercise2(15Marks)CreatemoveHeadNearTailonasinglylinkedlist" +
+            "Page4SolutionExercise2:" +
+            "Page5Exercise3(15Marks)ImplementfindMiddleonadoublylinkedlist";
+
+        var questions = chunker.SplitExamQuestions(legacyText);
+        Assert.Equal([1, 2, 3], questions.Select(q => q.QuestionNumber));
+    }
 }
 
 public sealed class DocumentTextExtractorTests
@@ -219,6 +280,25 @@ public sealed class DocumentTextExtractorTests
         Assert.Single(segments);
         Assert.Equal(1, segments[0].PageOrSlideNo);
         Assert.Contains("Relational Model Basics", segments[0].Text);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_Pdf_NormalizesLigaturesAndPreservesWordSpacing()
+    {
+        var extractor = new DocumentTextExtractor();
+        using var ms = new MemoryStream();
+        var builder = new PdfDocumentBuilder();
+        var page = builder.AddPage(UglyToad.PdfPig.Content.PageSize.A4);
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        page.AddText("Algorithm ef\uFB01ciency and \uFB02ow control", 12, new UglyToad.PdfPig.Core.PdfPoint(25, 700), font);
+        var bytes = builder.Build();
+        ms.Write(bytes, 0, bytes.Length);
+        ms.Position = 0;
+
+        var segments = await extractor.ExtractAsync(ms, "Ligatures.pdf");
+
+        Assert.Single(segments);
+        Assert.Contains("Algorithm efficiency and flow control", segments[0].Text);
     }
 
     [Fact]
@@ -381,10 +461,47 @@ public sealed class ExamQuestionFacetPlannerTests
         };
         var planner = new ExamQuestionFacetPlanner(llm);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => planner.PlanAsync([
+        await Assert.ThrowsAsync<InvalidExamFacetPlanException>(() => planner.PlanAsync([
             new ExamQuestionInput(1, "Question one."),
             new ExamQuestionInput(2, "Question two.")
         ]));
+    }
+
+    [Fact]
+    public async Task PlanAsync_ReportsMissingQuestionPlans()
+    {
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "questions": [
+                    { "questionNumber": 1, "dependsOnQuestionNumbers": [], "facets": [] }
+                  ]
+                }
+                """
+        };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        var exception = await Assert.ThrowsAsync<InvalidExamFacetPlanException>(() => planner.PlanAsync([
+            new ExamQuestionInput(1, "Question one."),
+            new ExamQuestionInput(2, "Question two.")
+        ]));
+
+        Assert.Contains("Expected 2 plans, received 1.", exception.Message);
+        Assert.Contains("Missing question numbers: 2.", exception.Message);
+        Assert.Contains("\"requiredQuestionNumbers\":[1,2]", llm.JsonCalls.Single().UserPrompt);
+    }
+
+    [Fact]
+    public async Task PlanAsync_ReportsMalformedJsonAsInvalidPlan()
+    {
+        var llm = new FakeLlmClient { JsonResponse = """{"questions":[""" };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        var exception = await Assert.ThrowsAsync<InvalidExamFacetPlanException>(() =>
+            planner.PlanAsync([new ExamQuestionInput(1, "Question one.")]));
+
+        Assert.Equal("Exam question facet planner returned invalid JSON.", exception.Message);
     }
 
     [Fact]
@@ -422,8 +539,57 @@ public sealed class ExamQuestionFacetPlannerTests
         };
         var planner = new ExamQuestionFacetPlanner(llm);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidExamFacetPlanException>(() =>
             planner.PlanAsync([new ExamQuestionInput(1, "A question with explicit parts.")]));
+    }
+
+    [Fact]
+    public async Task PlanAsync_NormalizesRequiredConcepts()
+    {
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "questions": [
+                    {
+                      "questionNumber": 1,
+                      "dependsOnQuestionNumbers": [],
+                      "facets": [
+                        {
+                          "partId": "a",
+                          "requiredConcepts": [" Hash table ", "hash table", "Linear probing", ""],
+                          "searchQuery": "Insert keys into hash table using linear probing"
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+        };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        var plan = await planner.PlanAsync([new ExamQuestionInput(1, "Insert keys into a hash table.")]);
+        var facet = Assert.Single(plan.Questions!.Single().Facets!);
+        Assert.Equal(["Hash table", "Linear probing"], facet.RequiredConcepts);
+    }
+}
+
+public sealed class MaterialIngestionFilenameTests
+{
+    [Theory]
+    [InlineData(MaterialCategories.Exam, "Final 2024.pdf", null)]
+    [InlineData(MaterialCategories.Exam, "mid_25_questions_only.pdf", null)]
+    [InlineData(MaterialCategories.Exam, "Midterm_Week6.pdf", 6)]
+    [InlineData(MaterialCategories.Slide, "Lecture 1_ Ordered and Unordered Arrays.pdf", 1)]
+    [InlineData(MaterialCategories.Slide, "lec02.pdf", 2)]
+    [InlineData(MaterialCategories.Slide, "L4_Stacks.pptx", 4)]
+    public void ResolveLectureNumberFromFilename_AvoidsExamYearFalseMatches(
+        string category,
+        string fileName,
+        int? expectedLecture)
+    {
+        var actual = MaterialIngestionService.ResolveLectureNumberFromFilename(category, fileName);
+        Assert.Equal(expectedLecture, actual);
     }
 }
 
@@ -588,9 +754,8 @@ public sealed class CurriculumRagEvaluatorTests
             text.Contains("Question 1:", StringComparison.Ordinal) &&
             text.Contains("Normalize relation R to BCNF", StringComparison.Ordinal));
         Assert.Contains("Depends on earlier questions: 1.", llm.JsonCalls[1].UserPrompt);
-        Assert.Contains("Previously assessed in past exams", llm.JsonCalls[1].UserPrompt);
-        Assert.Contains("A previous exam asked students to write a JOIN query.", llm.JsonCalls[1].UserPrompt);
-        Assert.Contains("never treat them as proof that instruction was delivered", llm.JsonCalls[1].SystemPrompt);
+        Assert.DoesNotContain("Previously assessed in past exams", llm.JsonCalls[1].UserPrompt);
+        Assert.DoesNotContain("A previous exam asked students to write a JOIN query.", llm.JsonCalls[1].UserPrompt);
         Assert.False(exam.IsPartial);
         Assert.Empty(exam.UncoveredParts);
     }
@@ -833,7 +998,7 @@ public sealed class CurriculumRagEvaluatorTests
             {
                 ["TextContent"] = string.Join(
                     Environment.NewLine,
-                    Enumerable.Range(1, 9).Select(questionNumber => $"{questionNumber}. Topic {questionNumber}"))
+                    Enumerable.Range(1, 13).Select(questionNumber => $"{questionNumber}. Topic {questionNumber}"))
             }
         ]);
         sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
@@ -846,7 +1011,7 @@ public sealed class CurriculumRagEvaluatorTests
 
         var plannerResponse = JsonSerializer.Serialize(new
         {
-            questions = Enumerable.Range(1, 9)
+            questions = Enumerable.Range(1, 13)
                 .Select(questionNumber => new
                 {
                     questionNumber,
@@ -881,12 +1046,27 @@ public sealed class CurriculumRagEvaluatorTests
                 .ToList();
             return hits;
         };
+        var findingsResponse = JsonSerializer.Serialize(new
+        {
+            score = 50,
+            summary = "Past assessments are decoupled.",
+            questionFindings = Enumerable.Range(1, 13)
+                .Select(questionNumber => new
+                {
+                    questionNumber,
+                    questionSummary = $"Topic {questionNumber}",
+                    status = "MissingPiece",
+                    explanation = "Not covered.",
+                    suggestedAction = "Add material.",
+                    citedChunkIds = Array.Empty<long>()
+                })
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var llm = new FakeLlmClient
         {
             JsonResponses =
             {
                 plannerResponse,
-                """{"score":50,"summary":"Past assessments are context only.","questionFindings":[]}"""
+                findingsResponse
             }
         };
         var evaluator = new CurriculumRagEvaluator(
@@ -899,11 +1079,13 @@ public sealed class CurriculumRagEvaluatorTests
             new FakeWebHostEnvironment(),
             NullLogger<CurriculumRagEvaluator>.Instance);
 
-        await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
+        var result = await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
 
         var prompt = llm.JsonCalls[1].UserPrompt;
-        Assert.Equal(24, prompt.Split("[PastExam ChunkID=", StringSplitOptions.None).Length - 1);
-        Assert.Contains("Previously assessed in past exams", prompt);
+        Assert.DoesNotContain("[PastExam ChunkID=", prompt);
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.Equal(24, exam.QuestionFindings.Sum(finding => finding.PreviouslyAssessedCitations.Count));
+        Assert.All(exam.QuestionFindings, finding => Assert.True(finding.PreviouslyAssessedCitations.Count <= 2));
     }
 
     [Fact]
@@ -975,6 +1157,772 @@ public sealed class CurriculumRagEvaluatorTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_DowngradesGenerousLlmClaimsWithoutDeliveredInstruction()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "Data Structures and Algorithms", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 16, ["Category"] = "Slide", ["Title"] = "Lecture 1 Arrays", ["LectureNumber"] = 1,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 17, ["Category"] = "Slide", ["Title"] = "Lecture 2 Sorting", ["LectureNumber"] = 2,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 29, ["Category"] = "Exam", ["Title"] = "Final 2024", ["LectureNumber"] = 202,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?>
+            {
+                ["TextContent"] = """
+                    Exercise 1 (25 Marks)
+                    Insert keys into a Binary Search Tree and validate level-order traversal.
+                    Exercise 2 (15 Marks)
+                    Implement moveHeadNearTail on a singly linked list.
+                    Exercise 3 (15 Marks)
+                    Implement a hash table using linear probing and chaining.
+                    """
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 105, ["CreatedAt"] = new DateTime(2026, 12, 13, 15, 0, 0) }
+        ]);
+
+        var vectorIndex = new FakeVectorIndexService();
+        // Chunk 337 is a tentative schedule overview slide (NOT teaching), Chunk 557 is Bubble Sort, Chunk 900 is Textbook-only.
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            337, 16, "CSIN104", "Slide", 1, 5, "Outline", 0.71f,
+            "Tentative schedule Week 1 Arrays Week 3 Stacks Week 8 Linked lists I Week 10 Trees I Week 12 Hash tables"));
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            557, 17, "CSIN104", "Slide", 2, 2, "Bubble Sort", 0.67f,
+            "Compare 10 and 2: swap elements in bubble sort pass."));
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            900, 16, "CSIN104", "Textbook", 0, 40, "Hashing", 0.75f,
+            "A hash table resolves collisions via linear probing and separate chaining."));
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """
+                {
+                  "questions": [
+                    { "questionNumber": 1, "dependsOnQuestionNumbers": [], "facets": [ { "partId": "main", "requiredConcepts": ["Binary Search Tree", "level-order traversal"], "searchQuery": "Binary Search Tree insertion and level-order traversal" } ] },
+                    { "questionNumber": 2, "dependsOnQuestionNumbers": [], "facets": [ { "partId": "main", "requiredConcepts": ["singly linked list"], "searchQuery": "Singly linked list head and tail node relocation" } ] },
+                    { "questionNumber": 3, "dependsOnQuestionNumbers": [], "facets": [ { "partId": "main", "requiredConcepts": ["hash table", "linear probing", "chaining"], "searchQuery": "Hash table linear probing and chaining" } ] }
+                  ]
+                }
+                """,
+                """
+                {
+                  "score": 90,
+                  "summary": "Everything is covered.",
+                  "questionFindings": [
+                    {
+                      "questionNumber": 1,
+                      "questionSummary": "BST operations",
+                      "status": "Covered",
+                      "explanation": "Covered in Lecture 10.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [337, 557],
+                      "facetFindings": [
+                        { "partId": "main", "requiredConcepts": ["Binary Search Tree"], "status": "Covered", "deliveredEvidenceQuote": "BST insertion was covered in Lecture 10", "explanation": "Covered", "citedChunkIds": [337, 557] }
+                      ]
+                    },
+                    {
+                      "questionNumber": 2,
+                      "questionSummary": "Singly linked list",
+                      "status": "Covered",
+                      "explanation": "Covered.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [557],
+                      "facetFindings": [
+                        { "partId": "main", "requiredConcepts": ["singly linked list"], "status": "Covered", "deliveredEvidenceQuote": "Fabricated quote not in chunk", "explanation": "Covered", "citedChunkIds": [557] }
+                      ]
+                    },
+                    {
+                      "questionNumber": 3,
+                      "questionSummary": "Hash tables",
+                      "status": "Covered",
+                      "explanation": "Covered in Lecture 12.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [337, 900],
+                      "facetFindings": [
+                        { "partId": "main", "requiredConcepts": ["hash table"], "status": "Covered", "deliveredEvidenceQuote": "Week 12 Hash tables", "explanation": "Covered", "citedChunkIds": [337, 900] }
+                      ]
+                    }
+                  ]
+                }
+                """
+            }
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, vectorIndex, new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        // Legacy implausible LectureNumber=202 clamped to max slide lecture (2).
+        Assert.Equal(2, exam.UpToLectureNumber);
+        Assert.Contains("Highest uploaded delivered lecture is Lecture 2", llm.JsonCalls[1].UserPrompt);
+        Assert.Contains("Syllabus/Schedule Overview", llm.JsonCalls[1].UserPrompt);
+
+        // Q1 and Q2 downgraded to MissingPiece with zero delivered citations; Q3 downgraded to PartiallyCovered (Textbook-only 900).
+        Assert.Equal("MissingPiece", exam.QuestionFindings[0].Status);
+        Assert.Empty(exam.QuestionFindings[0].Citations);
+        Assert.DoesNotContain("Covered in Lecture 10", exam.QuestionFindings[0].Explanation);
+        Assert.DoesNotContain("Covered", exam.QuestionFindings[0].FacetFindings[0].Explanation);
+        Assert.Equal("MissingPiece", exam.QuestionFindings[1].Status);
+        Assert.Empty(exam.QuestionFindings[1].Citations);
+        Assert.Equal("PartiallyCovered", exam.QuestionFindings[2].Status);
+        Assert.Contains("Adjusted to PartiallyCovered", exam.QuestionFindings[2].FacetFindings[0].Explanation);
+        Assert.Single(exam.QuestionFindings[2].Citations);
+        Assert.Equal(900, exam.QuestionFindings[2].Citations[0].ChunkId);
+        Assert.True(exam.Score <= 20m);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_PreservesCoveredWhenDeliveredQuoteMatches()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "DSA", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 18, ["Category"] = "Slide", ["Title"] = "Lecture 3 Stacks", ["LectureNumber"] = 3,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 28, ["Category"] = "Exam", ["Title"] = "Midterm", ["LectureNumber"] = 6,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?> { ["TextContent"] = "1. Implement push and pop on an array-based stack." }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 106, ["CreatedAt"] = new DateTime(2026, 12, 13, 15, 5, 0) }
+        ]);
+
+        var vectorIndex = new FakeVectorIndexService();
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            384, 18, "CSIN104", "Slide", 3, 10, "Stack Implementation", 0.85f,
+            "Implementation of an Integer stack using arrays with push and pop methods in O(1) time."));
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """{"questions":[{"questionNumber":1,"dependsOnQuestionNumbers":[],"facets":[{"partId":"main","requiredConcepts":["array-based stack","push","pop"],"searchQuery":"Array-based stack push and pop implementation"}]}]}""",
+                """
+                {
+                  "score": 100,
+                  "summary": "Covered.",
+                  "questionFindings": [
+                    {
+                      "questionNumber": 1,
+                      "questionSummary": "Stack push/pop",
+                      "status": "Covered",
+                      "explanation": "Taught directly in Lecture 3.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [384],
+                      "facetFindings": [
+                        {
+                          "partId": "main",
+                          "requiredConcepts": ["array-based stack", "push", "pop"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "Integer stack using arrays with push and pop methods",
+                          "explanation": "Directly taught in Lecture 3 slide 10.",
+                          "citedChunkIds": [384]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+            }
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, vectorIndex, new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.Equal(100m, exam.Score);
+        var q1 = Assert.Single(exam.QuestionFindings);
+        Assert.Equal("Covered", q1.Status);
+        var facet = Assert.Single(q1.FacetFindings);
+        Assert.Equal("Covered", facet.Status);
+        Assert.Equal("Integer stack using arrays with push and pop methods", facet.EvidenceQuote);
+        Assert.Single(q1.Citations);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_SlidesAndOrdering_RejectsFabricatedIlosAndAppliesRubricCeiling()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "DSA", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 16, ["Category"] = "Slide", ["Title"] = "Lecture 1", ["LectureNumber"] = 1,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("ViewCourseILOs"), []);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 107, ["CreatedAt"] = new DateTime(2026, 12, 13, 15, 10, 0) }
+        ]);
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "score": 95,
+                  "summary": "Great course.",
+                  "topicOrderFindings": [],
+                  "slideGaps": [
+                    { "area": "Trees", "severity": "High", "description": "Missing tree lectures", "recommendation": "Add trees", "citedChunkIds": [] },
+                    { "area": "Hash Tables", "severity": "High", "description": "Missing hashing lectures", "recommendation": "Add hashing", "citedChunkIds": [] }
+                  ],
+                  "assignmentGaps": [],
+                  "iloCoverage": [
+                    { "iloCode": "ILO-1", "statement": "Fabricated ILO", "coverageStatus": "Covered", "evidenceSummary": "Covered", "citedChunkIds": [] }
+                  ]
+                }
+                """
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, new FakeVectorIndexService(), new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("SlidesAndOrdering"));
+
+        var slides = result.Findings!.SlidesAndOrdering!;
+        Assert.Empty(slides.IloCoverage);
+        Assert.Equal(76m, slides.Score);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_FiltersNonQuestionAndUnrelatedPastExamChunks()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "DSA", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 18, ["Category"] = "Slide", ["Title"] = "Lecture 3 Stacks", ["LectureNumber"] = 3,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 27, ["Category"] = "PastExam", ["Title"] = "mid 24", ["LectureNumber"] = 0,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 31, ["Category"] = "Exam", ["Title"] = "mid_25_questions_only", ["LectureNumber"] = 8,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?>
+            {
+                ["TextContent"] = """
+                    1. Write an external Java method using a stack to remove stars and preceding characters.
+                    2. Design a HospitalQueue class using two Queues for emergency and regular patients.
+                    """
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 108, ["CreatedAt"] = new DateTime(2026, 12, 13, 18, 0, 0) }
+        ]);
+
+        var vectorIndex = new FakeVectorIndexService();
+        var deliveredHit = new VectorSearchHit(
+            384, 18, "CSIN104", "Slide", 3, 10, "Stack", 0.85f,
+            "A stack is a LIFO sequence supporting push and pop operations.");
+        var callCounter = 0;
+        vectorIndex.SearchResultsProvider = (_, categories, _) =>
+        {
+            if (categories.Contains(MaterialCategories.Slide))
+            {
+                return [deliveredHit];
+            }
+
+            if (!categories.Contains(MaterialCategories.PastExam))
+            {
+                return [];
+            }
+
+            // Facet/question queries for Q1 vs Q2 (first 2 past-exam searches are Q1 whole+facet; next 2 are Q2 whole+facet)
+            callCounter++;
+            if (callCounter <= 2)
+            {
+                return
+                [
+                    // Unrelated low-similarity past-exam question
+                    new VectorSearchHit(635, 27, "CSIN104", "PastExam", 0, 2, null, 0.68f,
+                        "Page 1 Exercise 1 Trace selection sort on an array of integers."),
+                    // Solution-only page
+                    new VectorSearchHit(641, 27, "CSIN104", "PastExam", 0, 8, null, 0.91f,
+                        "Data Structures and Algorithms, Midterm Exam Page 7 Solution: public static String removeStars(String s) { Stack stack = new Stack(s.length()); }"),
+                    // Genuine matching past-exam question
+                    new VectorSearchHit(640, 27, "CSIN104", "PastExam", 0, 7, null, 0.94f,
+                        "Data Structures and Algorithms, Midterm Exam Page 6 Exercise 3 (12 Marks) Write an external Java method using a stack to remove stars.")
+                ];
+            }
+
+            return
+            [
+                // Code continuation fragment
+                new VectorSearchHit(638, 27, "CSIN104", "PastExam", 0, 5, null, 0.89f,
+                    "Data Structures and Algorithms, Midterm Exam Page 4 } if (smallest == -1) smallest = a[a.length-1]+1; return smallest; }"),
+                // Boilerplate helper class
+                new VectorSearchHit(643, 27, "CSIN104", "PastExam", 0, 10, null, 0.90f,
+                    "Data Structures and Algorithms, Midterm Exam Page 9 public class Queue { public Queue(int size) public void enqueue(int k) }"),
+                // Scratch paper
+                new VectorSearchHit(645, 27, "CSIN104", "PastExam", 0, 12, null, 0.86f,
+                    "Data Structures and Algorithms, Midterm Exam Page 11 Scratch paper")
+            ];
+        };
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """
+                {
+                  "questions": [
+                    {"questionNumber":1,"dependsOnQuestionNumbers":[],"facets":[{"partId":"main","requiredConcepts":["stack","remove stars"],"searchQuery":"Remove stars using a stack"}]},
+                    {"questionNumber":2,"dependsOnQuestionNumbers":[],"facets":[{"partId":"main","requiredConcepts":["queue","HospitalQueue"],"searchQuery":"Design HospitalQueue using two queues"}]}
+                  ]
+                }
+                """,
+                """
+                {
+                  "score": 100,
+                  "summary": "Covered.",
+                  "questionFindings": [
+                    {
+                      "questionNumber": 1,
+                      "questionSummary": "Stack star removal",
+                      "status": "Covered",
+                      "explanation": "Covered in Lecture 3.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [384],
+                      "facetFindings": [
+                        {
+                          "partId": "main",
+                          "requiredConcepts": ["stack", "remove stars"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "A stack is a LIFO sequence supporting push and pop operations",
+                          "explanation": "Covered in Lecture 3.",
+                          "citedChunkIds": [384]
+                        }
+                      ]
+                    },
+                    {
+                      "questionNumber": 2,
+                      "questionSummary": "HospitalQueue design",
+                      "status": "Covered",
+                      "explanation": "Covered in Lecture 3.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [384],
+                      "facetFindings": [
+                        {
+                          "partId": "main",
+                          "requiredConcepts": ["queue", "HospitalQueue"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "A stack is a LIFO sequence supporting push and pop operations",
+                          "explanation": "Covered.",
+                          "citedChunkIds": [384]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+            }
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, vectorIndex, new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        // PastExam text must not appear in the readiness judge prompt.
+        Assert.DoesNotContain("Previously assessed in past exams", llm.JsonCalls[1].UserPrompt);
+        Assert.DoesNotContain("removeStars", llm.JsonCalls[1].UserPrompt);
+
+        var findings = Assert.Single(result.Findings!.ExamReadiness).QuestionFindings;
+        var pastCitation = Assert.Single(findings[0].PreviouslyAssessedCitations);
+        Assert.Equal(640, pastCitation.ChunkId);
+        Assert.Empty(findings[1].PreviouslyAssessedCitations);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_AllowsCrossQuestionDeliveredCitationsAndNormalizesLigatures()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "DSA", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 18, ["Category"] = "Slide", ["Title"] = "Lecture 3 Stacks", ["LectureNumber"] = 3,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 20, ["Category"] = "Slide", ["Title"] = "Lecture 5 Queues", ["LectureNumber"] = 5,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 31, ["Category"] = "Exam", ["Title"] = "Midterm", ["LectureNumber"] = 8,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?>
+            {
+                ["TextContent"] = """
+                    1. Trace items inserted into a queue and a stack.
+                    2. Implement enqueue and dequeue operations on a queue.
+                    """
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 109, ["CreatedAt"] = new DateTime(2026, 12, 13, 19, 0, 0) }
+        ]);
+
+        var vectorIndex = new FakeVectorIndexService();
+        var stackChunk = new VectorSearchHit(
+            379, 18, "CSIN104", "Slide", 3, 5, "Stack operations", 0.78f,
+            "A stack is last-in-\uFB01rst-out (LIFO) sequence of elements.");
+        var queueChunk = new VectorSearchHit(
+            414, 20, "CSIN104", "Slide", 5, 6, "Queue operations", 0.79f,
+            "enqueue: add a new item at the rear (back) dequeue: remove an item from the front");
+
+        var searchCallCount = 0;
+        vectorIndex.SearchResultsProvider = (_, categories, _) =>
+        {
+            if (!categories.Contains(MaterialCategories.Slide))
+            {
+                return [];
+            }
+
+            searchCallCount++;
+            // First two Slide searches belong to Q1 (whole + facet a); next two belong to Q2.
+            return searchCallCount <= 2 ? [stackChunk] : [queueChunk];
+        };
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """
+                {
+                  "questions": [
+                    {"questionNumber":1,"dependsOnQuestionNumbers":[],"facets":[{"partId":"a","requiredConcepts":["Queue","Stack","FIFO","LIFO"],"searchQuery":"Queue FIFO and Stack LIFO behavior"}]},
+                    {"questionNumber":2,"dependsOnQuestionNumbers":[],"facets":[{"partId":"main","requiredConcepts":["Queue","enqueue","dequeue"],"searchQuery":"Queue enqueue and dequeue operations"}]}
+                  ]
+                }
+                """,
+                """
+                {
+                  "score": 100,
+                  "summary": "Covered.",
+                  "questionFindings": [
+                    {
+                      "questionNumber": 1,
+                      "questionSummary": "Queue and Stack behavior",
+                      "status": "Covered",
+                      "explanation": "Covered in Lectures 3 and 5.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [379, 414],
+                      "facetFindings": [
+                        {
+                          "partId": "a",
+                          "requiredConcepts": ["Queue", "Stack", "FIFO", "LIFO"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "A stack is last-in-first-out (LIFO) sequence of elements.",
+                          "explanation": "Covered in Lectures 3 and 5.",
+                          "citedChunkIds": [379, 414]
+                        }
+                      ]
+                    },
+                    {
+                      "questionNumber": 2,
+                      "questionSummary": "Queue operations",
+                      "status": "Covered",
+                      "explanation": "Covered in Lecture 5.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [414],
+                      "facetFindings": [
+                        {
+                          "partId": "main",
+                          "requiredConcepts": ["Queue", "enqueue", "dequeue"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "enqueue: add a new item at the rear (back) dequeue: remove an item from the front",
+                          "explanation": "Covered in Lecture 5.",
+                          "citedChunkIds": [414]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+            }
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, vectorIndex, new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.Equal(100m, exam.Score);
+        var q1 = exam.QuestionFindings[0];
+        Assert.Equal("Covered", q1.Status);
+        Assert.Equal(2, q1.Citations.Count);
+        var partA = Assert.Single(q1.FacetFindings);
+        Assert.Equal("Covered", partA.Status);
+        Assert.Equal("A stack is last-in-first-out (LIFO) sequence of elements.", partA.EvidenceQuote);
+        Assert.Equal(2, partA.Citations.Count);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_KeepsCoveredWithoutVerbatimQuoteWhenDeliveredConceptsMatch()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "DSA", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 20, ["Category"] = "Slide", ["Title"] = "Lecture 5 Queues", ["LectureNumber"] = 5,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 31, ["Category"] = "Exam", ["Title"] = "Midterm", ["LectureNumber"] = 8,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?>
+            {
+                ["TextContent"] = "1. Design a HospitalQueue class using two queues supporting priority dequeue."
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 110, ["CreatedAt"] = new DateTime(2026, 12, 13, 19, 15, 0) }
+        ]);
+
+        var vectorIndex = new FakeVectorIndexService();
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            414, 20, "CSIN104", "Slide", 5, 6, "Queue operations", 0.81f,
+            "Queue operations: enqueue adds an item at the rear, dequeue removes an item from the front, and priority queues dispatch higher-priority items first."));
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """{"questions":[{"questionNumber":1,"dependsOnQuestionNumbers":[],"facets":[{"partId":"c","requiredConcepts":["Queue","Priority queue","dequeue"],"searchQuery":"Queue priority dispatch and dequeue"}]}]}""",
+                """
+                {
+                  "score": 100,
+                  "summary": "Covered.",
+                  "questionFindings": [
+                    {
+                      "questionNumber": 1,
+                      "questionSummary": "HospitalQueue priority dispatch",
+                      "status": "Covered",
+                      "explanation": "Priority management between queues is directly supported by Lecture 5.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [414],
+                      "facetFindings": [
+                        {
+                          "partId": "c",
+                          "requiredConcepts": ["Queue", "Priority queue", "dequeue"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "Applying queue priority dispatch to hospital patient treatment",
+                          "explanation": "Priority management between queues is directly supported by Lecture 5.",
+                          "citedChunkIds": [414]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+            }
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, vectorIndex, new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.Equal(100m, exam.Score);
+        var q1 = Assert.Single(exam.QuestionFindings);
+        Assert.Equal("Covered", q1.Status);
+        var partC = Assert.Single(q1.FacetFindings);
+        Assert.Equal("Covered", partC.Status);
+        Assert.Equal("Applying queue priority dispatch to hospital patient treatment", partC.EvidenceQuote);
+        Assert.DoesNotContain("Adjusted to PartiallyCovered", partC.Explanation);
+        Assert.Single(partC.Citations);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_ReplacesRawUnspacedOrCodeQuotesWithReadableNotes()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSIN104", ["Title"] = "DSA", ["Description"] = "DSA" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 20, ["Category"] = "Slide", ["Title"] = "Lecture 5 Queues", ["LectureNumber"] = 5,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 26, ["Category"] = "Slide", ["Title"] = "Practice Assignment 5 Solution", ["LectureNumber"] = 8,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            },
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 31, ["Category"] = "Exam", ["Title"] = "Midterm", ["LectureNumber"] = 8,
+                ["FilePath"] = null, ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?>
+            {
+                ["TextContent"] = "1. (a) Insert into a queue. (e) Check whether a queue is empty."
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?> { ["EvaluationID"] = 111, ["CreatedAt"] = new DateTime(2026, 12, 13, 19, 25, 0) }
+        ]);
+
+        var vectorIndex = new FakeVectorIndexService();
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            414, 20, "CSIN104", "Slide", 5, 6, "Queue operations", 0.82f,
+            "Queueoperations–synopsisenqueue:addanewitemattherear"));
+        vectorIndex.HitsToReturn.Add(new VectorSearchHit(
+            627, 26, "CSIN104", "Slide", 8, 8, "PA5", 0.80f,
+            "public boolean isEmpty(){return (nItems1+nItems2 == 0);}"));
+
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                """
+                {
+                  "questions": [
+                    {
+                      "questionNumber": 1,
+                      "dependsOnQuestionNumbers": [],
+                      "facets": [
+                        { "partId": "a", "requiredConcepts": ["Queue", "enqueue"], "searchQuery": "Queue enqueue insertion" },
+                        { "partId": "e", "requiredConcepts": ["Queue", "isEmpty"], "searchQuery": "Queue emptiness check isEmpty" }
+                      ]
+                    }
+                  ]
+                }
+                """,
+                """
+                {
+                  "score": 100,
+                  "summary": "Covered.",
+                  "questionFindings": [
+                    {
+                      "questionNumber": 1,
+                      "questionSummary": "Queue operations",
+                      "status": "Covered",
+                      "explanation": "Covered in Lecture 5 and PA 5.",
+                      "suggestedAction": "None",
+                      "citedChunkIds": [414, 627],
+                      "facetFindings": [
+                        {
+                          "partId": "a",
+                          "requiredConcepts": ["Queue", "enqueue"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "Queueoperations–synopsisenqueue:addanewitemattherear",
+                          "explanation": "Queue insertion is covered in Lecture 5.",
+                          "citedChunkIds": [414]
+                        },
+                        {
+                          "partId": "e",
+                          "requiredConcepts": ["Queue", "isEmpty"],
+                          "status": "Covered",
+                          "deliveredEvidenceQuote": "public boolean isEmpty(){return (nItems1+nItems2 == 0);}",
+                          "explanation": "Queue emptiness checks are covered in PA 5.",
+                          "citedChunkIds": [627]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+            }
+        };
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql, vectorIndex, new FakeEmbeddingClient(), llm,
+            new TextChunker(), new DocumentTextExtractor(), new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSIN104", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.Equal(100m, exam.Score);
+        var q1 = Assert.Single(exam.QuestionFindings);
+        Assert.Equal("Covered", q1.FacetFindings[0].Status);
+        Assert.Equal("Supported by Lecture 5 Queues (Slide 6).", q1.FacetFindings[0].EvidenceQuote);
+        Assert.Equal("Covered", q1.FacetFindings[1].Status);
+        Assert.DoesNotContain("public boolean isEmpty", q1.FacetFindings[1].EvidenceQuote);
+        Assert.Equal("Supported by Practice Assignment 5 Solution (Slide 8).", q1.FacetFindings[1].EvidenceQuote);
     }
 }
 

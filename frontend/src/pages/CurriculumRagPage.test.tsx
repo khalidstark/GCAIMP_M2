@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
@@ -30,6 +30,33 @@ vi.mock('../api/curriculumRag', () => ({
     runEvaluation: mocks.runEvaluation,
   },
 }));
+
+function makeMaterial(materialId: number, courseCode: string, title: string) {
+  return {
+    materialId,
+    courseCode,
+    semesterId: null,
+    uploadedByMemberId: 5,
+    category: 'Textbook',
+    title,
+    lectureNumber: 1,
+    fileName: `${title}.pdf`,
+    contentType: 'application/pdf',
+    pageOrSlideCount: 1,
+    outline: [],
+    chunkCount: 1,
+    vectorSyncStatus: 'Synced',
+    uploadedAt: '2026-12-01T10:00:00Z',
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 describe('CurriculumRagPage batch uploads', () => {
   beforeEach(() => {
@@ -119,17 +146,30 @@ describe('CurriculumRagPage batch uploads', () => {
             explanation: 'Covered in lecture material.',
             suggestedAction: 'None',
             citations: [],
-            previouslyAssessedCitations: [{
-              chunkId: 301,
-              materialId: 30,
-              materialTitle: 'Previous Midterm',
-              category: 'PastExam',
-              lectureNumber: 0,
-              pageOrSlideNo: 1,
-              sectionTitle: 'Joins',
-              score: 0.9,
-              excerpt: 'A previous paper asked students to write a JOIN query.',
-            }],
+            previouslyAssessedCitations: [
+              {
+                chunkId: 301,
+                materialId: 30,
+                materialTitle: 'Previous Midterm',
+                category: 'PastExam',
+                lectureNumber: 0,
+                pageOrSlideNo: 1,
+                sectionTitle: 'Joins',
+                score: 0.9,
+                excerpt: 'A previous paper asked students to write a JOIN query.',
+              },
+              {
+                chunkId: 302,
+                materialId: 31,
+                materialTitle: 'Earlier Quiz',
+                category: 'PastExam',
+                lectureNumber: 0,
+                pageOrSlideNo: 2,
+                sectionTitle: 'SQL',
+                score: 0.79,
+                excerpt: 'Write a SQL join across two tables.',
+              },
+            ],
           }],
           isPartial: false,
           uncoveredParts: [],
@@ -141,11 +181,15 @@ describe('CurriculumRagPage batch uploads', () => {
     render(<CurriculumRagPage />);
 
     await screen.findByText('Current Midterm');
-    const previouslyAssessed = screen.getByText('Previously assessed · 1 past-exam excerpt');
+    const previouslyAssessed = screen.getByText('Previously assessed · 2 past-exam excerpts');
     await user.click(previouslyAssessed);
 
     expect(await screen.findByText('Previous Midterm')).toBeInTheDocument();
-    expect(screen.getAllByText('Past exam')).toHaveLength(2);
+    expect(screen.getByText('Earlier Quiz')).toBeInTheDocument();
+    expect(screen.getAllByText('Past exam')).toHaveLength(3);
+    expect(screen.getByText('90% match')).toBeInTheDocument();
+    expect(screen.getByText('79% match')).toBeInTheDocument();
+    expect(screen.getAllByText('Near-exact repeat')).toHaveLength(1);
     expect(screen.getByText('A previous paper asked students to write a JOIN query.')).toBeInTheDocument();
   });
 
@@ -197,5 +241,132 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(screen.getAllByText('Not attempted')).toHaveLength(2);
     expect(screen.getByText(AI_RATE_LIMIT_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByText(rawProviderDetails)).toBeNull();
+  });
+
+  it('locks course switching during operations and submits only the active course material IDs', async () => {
+    const pendingUpload = deferred<{ materialId: number }>();
+    const pendingEvaluation = deferred<{ evaluationId: number }>();
+    mocks.getCourses.mockResolvedValue([
+      { courseCode: 'CS101', title: 'Databases' },
+      { courseCode: 'CS102', title: 'Networks' },
+    ]);
+    mocks.getMaterials.mockImplementation((courseCode: string) => Promise.resolve(
+      courseCode === 'CS101'
+        ? [makeMaterial(11, 'CS101', 'Database notes')]
+        : [makeMaterial(42, 'CS102', 'Network notes')],
+    ));
+    mocks.uploadMaterial.mockReturnValue(pendingUpload.promise);
+    mocks.runEvaluation.mockReturnValue(pendingEvaluation.promise);
+
+    const user = userEvent.setup();
+    render(<CurriculumRagPage />);
+
+    const courseSelect = await screen.findByLabelText('Select course');
+    await screen.findByRole('heading', { name: 'Database notes' });
+
+    const file = new File(['old course upload'], 'extra-notes.pdf', { type: 'application/pdf' });
+    const fileInput = screen.getByLabelText('Material files') as HTMLInputElement;
+    await user.upload(fileInput, file);
+    fireEvent.submit(fileInput.closest('form')!);
+
+    await waitFor(() => expect(mocks.uploadMaterial).toHaveBeenCalledTimes(1));
+    expect(courseSelect).toBeDisabled();
+    await act(async () => pendingUpload.resolve({ materialId: 28 }));
+    await waitFor(() => expect(courseSelect).toBeEnabled());
+
+    await user.selectOptions(courseSelect, 'CS102');
+    const networkMaterial = await screen.findByRole('checkbox', { name: /Network notes/ });
+    expect(networkMaterial).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: /Database notes/ })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Run evaluation' }));
+    await waitFor(() => expect(mocks.runEvaluation).toHaveBeenCalledTimes(1));
+    expect(courseSelect).toBeDisabled();
+    expect(mocks.runEvaluation).toHaveBeenCalledWith('CS102', expect.objectContaining({
+      materialIds: [42],
+    }));
+
+    await act(async () => pendingEvaluation.resolve({ evaluationId: 99 }));
+    await waitFor(() => expect(courseSelect).toBeEnabled());
+  });
+
+  it('hides server details for evaluation failures and directs users to logs', async () => {
+    const internalError = 'JsonException: invalid escapable character in the evaluator summary.';
+    mocks.getMaterials.mockResolvedValue([makeMaterial(11, 'CS101', 'Database notes')]);
+    mocks.runEvaluation.mockRejectedValueOnce(new ApiError(internalError, 502));
+    const user = userEvent.setup();
+    render(<CurriculumRagPage />);
+
+    await screen.findByRole('checkbox', { name: /Database notes/ });
+    await user.click(screen.getByRole('button', { name: 'Run evaluation' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'An error occurred. Check the server logs for details.',
+    );
+    expect(screen.queryByText(internalError)).toBeNull();
+  });
+
+  it('renders per-facet exam verdicts and verified evidence quotes when present', async () => {
+    mocks.getEvaluations.mockResolvedValueOnce([{
+      evaluationId: 92,
+      courseCode: 'CS101',
+      semesterId: null,
+      requestedByMemberId: 5,
+      evaluationType: 'ExamReadiness',
+      status: 'Completed',
+      overallScore: 50,
+      summary: 'Mixed coverage.',
+      findings: {
+        slidesAndOrdering: null,
+        examReadiness: [{
+          examMaterialId: 21,
+          examTitle: 'Final 2024',
+          upToLectureNumber: 6,
+          score: 50,
+          summary: 'Part b is missing.',
+          questionFindings: [{
+            questionNumber: 1,
+            questionSummary: 'Stacks and BSTs.',
+            status: 'PartiallyCovered',
+            explanation: 'Stacks covered, BST missing.',
+            suggestedAction: 'Add BST lectures.',
+            citations: [],
+            previouslyAssessedCitations: [],
+            facetFindings: [
+              {
+                partId: 'a',
+                requiredConcepts: ['Stack', 'LIFO'],
+                status: 'Covered',
+                evidenceQuote: 'A stack is a LIFO sequence',
+                explanation: 'Covered in Lecture 3.',
+                citations: [],
+              },
+              {
+                partId: 'b',
+                requiredConcepts: ['Binary Search Tree'],
+                status: 'MissingPiece',
+                evidenceQuote: '',
+                explanation: 'No BST slides delivered.',
+                citations: [],
+              },
+            ],
+          }],
+          isPartial: false,
+          uncoveredParts: [],
+        }],
+      },
+      createdAt: '2026-12-01T10:00:00Z',
+    }]);
+
+    render(<CurriculumRagPage />);
+
+    await screen.findByText('Final 2024');
+    expect(screen.getByText('Part a')).toBeInTheDocument();
+    expect(screen.getByText('Part b')).toBeInTheDocument();
+    expect(screen.getByText('Covered')).toBeInTheDocument();
+    expect(screen.getByText('MissingPiece')).toBeInTheDocument();
+    expect(screen.getByText(/Stack, LIFO/)).toBeInTheDocument();
+    expect(screen.getByText('Evidence note:')).toBeInTheDocument();
+    expect(screen.getByText(/A stack is a LIFO sequence/)).toBeInTheDocument();
   });
 });

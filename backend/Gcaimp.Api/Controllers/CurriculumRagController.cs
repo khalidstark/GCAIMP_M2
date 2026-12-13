@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
+using System.Text.Json;
 using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
 using Gcaimp.Api.Models;
@@ -22,7 +23,8 @@ namespace Gcaimp.Api.Controllers;
 public sealed class CurriculumRagController(
     MaterialIngestionService ingestionService,
     CurriculumRagEvaluator evaluator,
-    ISqlExecutor sqlExecutor) : ControllerBase
+    ISqlExecutor sqlExecutor,
+    ILogger<CurriculumRagController> logger) : ControllerBase
 {
     [HttpGet("{courseCode}/materials")]
     public async Task<IActionResult> ListMaterials(string courseCode, CancellationToken cancellationToken)
@@ -185,6 +187,21 @@ public sealed class CurriculumRagController(
                     ? $"Wait at least {Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))} seconds before retrying."
                     : "Wait a short time before retrying."));
         }
+        catch (InvalidExamFacetPlanException ex)
+        {
+            logger.LogError(ex, "The AI provider returned an invalid exam facet plan for course {CourseCode}.", courseCode);
+            return EvaluationFailed(StatusCodes.Status502BadGateway);
+        }
+        catch (JsonException ex)
+        {
+            logger.LogError(ex, "The AI provider returned invalid JSON while evaluating course {CourseCode}.", courseCode);
+            return EvaluationFailed(StatusCodes.Status502BadGateway);
+        }
+        catch (RagProviderException ex)
+        {
+            logger.LogError(ex, "The AI provider failed while evaluating course {CourseCode}.", courseCode);
+            return EvaluationFailed(StatusCodes.Status502BadGateway);
+        }
         catch (ArgumentException ex)
         {
             return BadRequest(new ApiErrorResponse(
@@ -192,7 +209,18 @@ public sealed class CurriculumRagController(
                 ex.Message,
                 "Use EvaluationType SlidesAndOrdering, ExamReadiness, or FullCourse."));
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Curriculum evaluation failed for course {CourseCode}.", courseCode);
+            return EvaluationFailed(StatusCodes.Status500InternalServerError);
+        }
     }
+
+    private ObjectResult EvaluationFailed(int statusCode) =>
+        StatusCode(statusCode, new ApiErrorResponse(
+            "An error occurred while evaluating course materials.",
+            "The evaluation could not be completed.",
+            "Check the server logs for details and try again."));
 
     [HttpGet("{courseCode}/evaluations")]
     public async Task<IActionResult> ListEvaluations(string courseCode, CancellationToken cancellationToken)

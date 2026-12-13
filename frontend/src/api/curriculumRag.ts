@@ -61,6 +61,15 @@ export interface IloCoverageItem {
   citations: RagCitation[];
 }
 
+export interface ExamFacetFinding {
+  partId: string;
+  requiredConcepts: string[];
+  status: string;
+  evidenceQuote: string;
+  explanation: string;
+  citations: RagCitation[];
+}
+
 export interface ExamQuestionFinding {
   questionNumber: number;
   questionSummary: string;
@@ -69,6 +78,7 @@ export interface ExamQuestionFinding {
   suggestedAction: string;
   citations: RagCitation[];
   previouslyAssessedCitations: RagCitation[];
+  facetFindings?: ExamFacetFinding[];
 }
 
 export interface SlidesAndOrderingResult {

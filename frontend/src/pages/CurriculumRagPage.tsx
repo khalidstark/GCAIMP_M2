@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { gcaimpApi } from '../api/gcaimp';
 import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
 import {
   curriculumRagApi,
   type CourseMaterial,
   type CurriculumEvaluation,
+  type ExamFacetFinding,
   type ExamQuestionFinding,
   type GapFinding,
   type IloCoverageItem,
@@ -61,6 +62,13 @@ function userErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function evaluationErrorMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status >= 500) {
+    return 'An error occurred. Check the server logs for details.';
+  }
+  return userErrorMessage(error, 'Evaluation could not be completed.');
+}
+
 function CitationList({ citations }: { citations: RagCitation[] }) {
   if (citations.length === 0) {
     return <p className="rag-empty-inline">No source excerpts were attached.</p>;
@@ -73,6 +81,12 @@ function CitationList({ citations }: { citations: RagCitation[] }) {
           <div className="rag-citation-heading">
             <strong>{citation.materialTitle}</strong>
             <span className="rag-pill">{materialCategoryLabel(citation.category)}</span>
+            {citation.category.toLowerCase() === 'pastexam' && citation.score > 0 && (
+              <span className="rag-pill rag-pill-match">{Math.round(citation.score * 100)}% match</span>
+            )}
+            {citation.category.toLowerCase() === 'pastexam' && citation.score >= 0.88 && (
+              <span className="rag-pill rag-pill-repeat">Near-exact repeat</span>
+            )}
           </div>
           <p className="rag-citation-location">
             {citation.category.toLowerCase() === 'pastexam' ? 'Past exam' : `Lecture ${citation.lectureNumber}`}
@@ -86,12 +100,21 @@ function CitationList({ citations }: { citations: RagCitation[] }) {
   );
 }
 
+function statusPillClass(status: string): string {
+  const normalized = status.toLowerCase();
+  if (normalized === 'covered') return 'rag-status-covered';
+  if (normalized === 'missingpiece' || normalized === 'missing') return 'rag-status-missingpiece';
+  if (normalized === 'difficultymismatch') return 'rag-status-difficultymismatch';
+  return 'rag-status-partiallycovered';
+}
+
 function FindingCard({
   title,
   description,
   recommendation,
   citations,
   previouslyAssessedCitations,
+  facetFindings,
   severity,
 }: {
   title: string;
@@ -99,6 +122,7 @@ function FindingCard({
   recommendation: string;
   citations: RagCitation[];
   previouslyAssessedCitations?: RagCitation[];
+  facetFindings?: ExamFacetFinding[];
   severity?: string;
 }) {
   return (
@@ -108,6 +132,29 @@ function FindingCard({
         {severity && <span className={`rag-pill rag-severity-${severity.toLowerCase()}`}>{severity}</span>}
       </div>
       <p>{description}</p>
+      {facetFindings && facetFindings.length > 0 && (
+        <div className="rag-facets">
+          {facetFindings.map((facet) => (
+            <div className="rag-facet" key={facet.partId}>
+              <div className="rag-facet-heading">
+                <strong>Part {facet.partId}</strong>
+                <span className={`rag-pill ${statusPillClass(facet.status)}`}>{facet.status}</span>
+              </div>
+              {facet.requiredConcepts.length > 0 && (
+                <p className="rag-facet-concepts">
+                  <strong>Required concepts:</strong> {facet.requiredConcepts.join(', ')}
+                </p>
+              )}
+              {facet.explanation && <p className="rag-facet-explanation">{facet.explanation}</p>}
+              {facet.evidenceQuote && (
+                <p className="rag-facet-quote">
+                  <strong>Evidence note:</strong> {facet.evidenceQuote}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       {recommendation && <p className="rag-recommendation"><strong>Suggested action:</strong> {recommendation}</p>}
       <details className="rag-evidence">
         <summary>View {citations.length} source {citations.length === 1 ? 'excerpt' : 'excerpts'}</summary>
@@ -220,6 +267,7 @@ function FindingsView({ evaluation }: { evaluation: CurriculumEvaluation }) {
               recommendation={item.suggestedAction}
               citations={item.citations}
               previouslyAssessedCitations={item.previouslyAssessedCitations}
+              facetFindings={item.facetFindings}
             />
           ))}
           {exam.uncoveredParts.length > 0 && (
@@ -249,14 +297,19 @@ export function CurriculumRagPage() {
   const [uploadSemester, setUploadSemester] = useState('');
   const [evaluationSemester, setEvaluationSemester] = useState('');
   const [examMaterialId, setExamMaterialId] = useState('');
-  const [selectedMaterialIds, setSelectedMaterialIds] = useState<number[]>([]);
+  const [materialSelection, setMaterialSelection] = useState<{ courseCode: string; ids: number[] }>({
+    courseCode: '',
+    ids: [],
+  });
   const [pageError, setPageError] = useState<string | null>(null);
   const [dataLoaded, setDataLoaded] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [uploadResults, setUploadResults] = useState<UploadFileResult[]>([]);
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const activeCourseCodeRef = useRef(courseCode);
   const isLoading = Boolean(courseCode) && !dataLoaded;
+  const selectedMaterialIds = materialSelection.courseCode === courseCode ? materialSelection.ids : [];
 
   const selectedEvaluation = useMemo(
     () => evaluations.find((evaluation) => evaluation.evaluationId === selectedEvaluationId) ?? null,
@@ -264,7 +317,18 @@ export function CurriculumRagPage() {
   );
   const examMaterials = materials.filter((material) => material.category.toLowerCase() === 'exam');
   const sourceMaterials = materials.filter((material) => material.category.toLowerCase() !== 'exam');
-  const selectedMaterialIdSet = useMemo(() => new Set(selectedMaterialIds), [selectedMaterialIds]);
+  const selectedMaterialIdSet = new Set(selectedMaterialIds);
+
+  useEffect(() => {
+    activeCourseCodeRef.current = courseCode;
+  }, [courseCode]);
+
+  function updateSelectedMaterialIds(update: (current: number[]) => number[]) {
+    setMaterialSelection((current) => ({
+      courseCode,
+      ids: update(current.courseCode === courseCode ? current.ids : []),
+    }));
+  }
 
   useEffect(() => {
     let active = true;
@@ -308,11 +372,12 @@ export function CurriculumRagPage() {
       .then(([courseMaterials, courseEvaluations]) => {
         if (!active) return;
         setMaterials(courseMaterials);
-        setSelectedMaterialIds(
-          courseMaterials
+        setMaterialSelection({
+          courseCode,
+          ids: courseMaterials
             .filter((material) => material.category.toLowerCase() !== 'exam')
             .map((material) => material.materialId),
-        );
+        });
         setEvaluations(courseEvaluations);
         setSelectedEvaluationId((current) =>
           current && courseEvaluations.some((item) => item.evaluationId === current)
@@ -332,12 +397,14 @@ export function CurriculumRagPage() {
     };
   }, [courseCode]);
 
-  async function refreshCourseData() {
-    if (!courseCode) return;
+  async function refreshCourseData(requestedCourseCode: string): Promise<boolean> {
+    if (!requestedCourseCode) return false;
     const [courseMaterials, courseEvaluations] = await Promise.all([
-      curriculumRagApi.getMaterials(courseCode),
-      curriculumRagApi.getEvaluations(courseCode),
+      curriculumRagApi.getMaterials(requestedCourseCode),
+      curriculumRagApi.getEvaluations(requestedCourseCode),
     ]);
+    if (activeCourseCodeRef.current !== requestedCourseCode) return false;
+
     setMaterials(courseMaterials);
     setEvaluations(courseEvaluations);
     const availableIds = new Set(
@@ -345,12 +412,19 @@ export function CurriculumRagPage() {
         .filter((material) => material.category.toLowerCase() !== 'exam')
         .map((material) => material.materialId),
     );
-    setSelectedMaterialIds((current) => current.filter((id) => availableIds.has(id)));
+    setMaterialSelection((current) => ({
+      courseCode: requestedCourseCode,
+      ids: current.courseCode === requestedCourseCode
+        ? current.ids.filter((id) => availableIds.has(id))
+        : [],
+    }));
+    return true;
   }
 
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!courseCode) return;
+    const uploadCourseCode = courseCode;
 
     const form = event.currentTarget;
     const fileInput = form.querySelector<HTMLInputElement>('input[name="file"]');
@@ -383,7 +457,7 @@ export function CurriculumRagPage() {
         fields.forEach((value, key) => body.append(key, value));
         body.append('file', file, file.name);
         try {
-          const uploadedMaterial = await curriculumRagApi.uploadMaterial(courseCode, body);
+          const uploadedMaterial = await curriculumRagApi.uploadMaterial(uploadCourseCode, body);
           uploadedMaterialIds.push(uploadedMaterial.materialId);
           fileResults[index] = {
             ...fileResults[index],
@@ -425,10 +499,12 @@ export function CurriculumRagPage() {
       setUploadSemester('');
       if (uploadedMaterialIds.length > 0) {
         try {
-          await refreshCourseData();
-          setSelectedMaterialIds((current) =>
-            [...new Set([...current, ...uploadedMaterialIds])],
-          );
+          const refreshed = await refreshCourseData(uploadCourseCode);
+          if (refreshed) {
+            setMaterialSelection((current) => current.courseCode === uploadCourseCode
+              ? { ...current, ids: [...new Set([...current.ids, ...uploadedMaterialIds])] }
+              : current);
+          }
         } catch (error) {
           setPageError(
             `Uploaded ${uploadedMaterialIds.length} of ${files.length} files, but could not refresh the material list: ${
@@ -457,10 +533,11 @@ export function CurriculumRagPage() {
 
   async function handleDelete(material: CourseMaterial) {
     if (!window.confirm(`Remove "${material.title}" and its indexed content?`)) return;
+    const requestedCourseCode = courseCode;
     setPageError(null);
     try {
       await curriculumRagApi.deleteMaterial(material.materialId);
-      await refreshCourseData();
+      await refreshCourseData(requestedCourseCode);
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Material deletion failed.');
     }
@@ -469,8 +546,18 @@ export function CurriculumRagPage() {
   async function handleEvaluate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!courseCode) return;
+    const requestedCourseCode = courseCode;
+    if (!dataLoaded || materialSelection.courseCode !== requestedCourseCode) {
+      setPageError('Wait for the active course materials to finish loading before evaluating.');
+      return;
+    }
     if (selectedMaterialIds.length === 0) {
       setPageError('Select at least one course material to use for evaluation.');
+      return;
+    }
+    const availableIds = new Set(sourceMaterials.map((material) => material.materialId));
+    if (selectedMaterialIds.some((id) => !availableIds.has(id))) {
+      setPageError('The selected materials are out of date. Refresh the active course and try again.');
       return;
     }
 
@@ -487,11 +574,11 @@ export function CurriculumRagPage() {
       if (examMaterialId && evaluationType !== 'SlidesAndOrdering') {
         request.examMaterialId = Number(examMaterialId);
       }
-      const created = await curriculumRagApi.runEvaluation(courseCode, request);
-      await refreshCourseData();
-      setSelectedEvaluationId(created.evaluationId);
+      const created = await curriculumRagApi.runEvaluation(requestedCourseCode, request);
+      const refreshed = await refreshCourseData(requestedCourseCode);
+      if (refreshed) setSelectedEvaluationId(created.evaluationId);
     } catch (error) {
-      setPageError(userErrorMessage(error, 'Evaluation could not be completed.'));
+      setPageError(evaluationErrorMessage(error));
     } finally {
       setIsEvaluating(false);
     }
@@ -511,16 +598,18 @@ export function CurriculumRagPage() {
             aria-label="Select course"
             value={courseCode}
             onChange={(event) => {
-              setCourseCode(event.target.value);
+              const nextCourseCode = event.target.value;
+              activeCourseCodeRef.current = nextCourseCode;
+              setCourseCode(nextCourseCode);
               setDataLoaded(false);
               setPageError(null);
               setMaterials([]);
-              setSelectedMaterialIds([]);
+              setMaterialSelection({ courseCode: nextCourseCode, ids: [] });
               setEvaluations([]);
               setSelectedEvaluationId(null);
               setExamMaterialId('');
             }}
-            disabled={courses.length === 0}
+            disabled={courses.length === 0 || isUploading || isEvaluating}
           >
             {courses.length === 0 && <option value="">Loading courses…</option>}
             {courses.map((course) => (
@@ -599,7 +688,11 @@ export function CurriculumRagPage() {
                 />
               </label>
             </div>
-            <button className="rag-primary-button" type="submit" disabled={!courseCode || isUploading}>
+            <button
+              className="rag-primary-button"
+              type="submit"
+              disabled={!courseCode || isUploading || isEvaluating}
+            >
               {isUploading ? 'Indexing files…' : 'Upload & index'}
             </button>
             <p className="rag-upload-progress" aria-live="polite">
@@ -740,7 +833,9 @@ export function CurriculumRagPage() {
                   <button
                     className="rag-quiet-button"
                     type="button"
-                    onClick={() => setSelectedMaterialIds(sourceMaterials.map((material) => material.materialId))}
+                    onClick={() => updateSelectedMaterialIds(() =>
+                      sourceMaterials.map((material) => material.materialId),
+                    )}
                     disabled={sourceMaterials.length === 0}
                   >
                     Select all
@@ -748,7 +843,7 @@ export function CurriculumRagPage() {
                   <button
                     className="rag-quiet-button"
                     type="button"
-                    onClick={() => setSelectedMaterialIds([])}
+                    onClick={() => updateSelectedMaterialIds(() => [])}
                     disabled={selectedMaterialIds.length === 0}
                   >
                     Clear
@@ -765,7 +860,7 @@ export function CurriculumRagPage() {
                         type="checkbox"
                         checked={selectedMaterialIdSet.has(material.materialId)}
                         onChange={(event) => {
-                          setSelectedMaterialIds((current) => event.target.checked
+                          updateSelectedMaterialIds((current) => event.target.checked
                             ? [...current, material.materialId]
                             : current.filter((id) => id !== material.materialId));
                         }}
@@ -786,7 +881,13 @@ export function CurriculumRagPage() {
             <button
               className="rag-primary-button"
               type="submit"
-              disabled={!courseCode || isEvaluating || isLoading || selectedMaterialIds.length === 0}
+              disabled={
+                !courseCode
+                || isEvaluating
+                || isUploading
+                || isLoading
+                || selectedMaterialIds.length === 0
+              }
             >
               {isEvaluating ? 'Analyzing course evidence…' : 'Run evaluation'}
             </button>

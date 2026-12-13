@@ -980,9 +980,66 @@ th {
   color: #c2410c;
 }
 
-.rag-severity-low {
+.rag-severity-low,
+.rag-status-covered {
   background: #f0fdf4;
   color: #15803d;
+}
+
+.rag-status-missingpiece {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.rag-status-partiallycovered,
+.rag-status-difficultymismatch,
+.rag-pill-repeat {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.rag-pill-match {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.rag-facets {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.6rem;
+}
+
+.rag-facet {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.rag-facet-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.77rem;
+}
+
+.rag-facet-concepts,
+.rag-facet-explanation {
+  margin: 0.3rem 0 0;
+  color: #475569;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.rag-facet-quote {
+  margin: 0.35rem 0 0;
+  padding: 0.35rem 0.55rem;
+  border-left: 3px solid #86efac;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 0.74rem;
+  line-height: 1.4;
 }
 
 .rag-citations {

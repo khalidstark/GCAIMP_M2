@@ -4,6 +4,7 @@ using DocumentFormat.OpenXml.Presentation;
 using DocumentFormat.OpenXml.Wordprocessing;
 using Gcaimp.Api.Rag.Models;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using A = DocumentFormat.OpenXml.Drawing;
 
 namespace Gcaimp.Api.Rag.Ingestion;
@@ -41,7 +42,13 @@ public sealed class DocumentTextExtractor
 
         foreach (var page in document.GetPages())
         {
-            var text = page.Text ?? string.Empty;
+            var rawText = ContentOrderTextExtractor.GetText(page);
+            if (string.IsNullOrWhiteSpace(rawText))
+            {
+                rawText = page.Text ?? string.Empty;
+            }
+
+            var text = NormalizeExtractedText(rawText);
             var images = new List<ExtractedImage>();
             var imgIndex = 0;
 
@@ -166,8 +173,8 @@ public sealed class DocumentTextExtractor
                 }
             }
 
-            var text = sb.ToString().Trim();
-            var heading = !string.IsNullOrWhiteSpace(title) ? title : FirstNonEmptyLine(text);
+            var text = NormalizeExtractedText(sb.ToString().Trim());
+            var heading = !string.IsNullOrWhiteSpace(title) ? NormalizeExtractedText(title) : FirstNonEmptyLine(text);
             segments.Add(new ExtractedSegment(slideNumber, heading, text, images));
         }
 
@@ -278,7 +285,7 @@ public sealed class DocumentTextExtractor
 
         if (currentText.Length > 0 || images.Count > 0)
         {
-            segments.Add(new ExtractedSegment(sectionIndex, currentHeading, currentText.ToString().Trim(), images));
+            segments.Add(new ExtractedSegment(sectionIndex, NormalizeExtractedText(currentHeading), NormalizeExtractedText(currentText.ToString().Trim()), images));
         }
 
         return segments;
@@ -319,10 +326,32 @@ public sealed class DocumentTextExtractor
 
         if (buffer.Length > 0)
         {
-            segments.Add(new ExtractedSegment(sectionNo, heading ?? FirstNonEmptyLine(buffer.ToString()), buffer.ToString().Trim(), []));
+            var normalizedBuffer = NormalizeExtractedText(buffer.ToString().Trim());
+            var resolvedHeading = heading is not null ? NormalizeExtractedText(heading) : FirstNonEmptyLine(normalizedBuffer);
+            segments.Add(new ExtractedSegment(sectionNo, resolvedHeading, normalizedBuffer, []));
         }
 
         return segments;
+    }
+
+    private static string NormalizeExtractedText(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        return text
+            .Replace("\r\n", "\n")
+            .Replace('\r', '\n')
+            .Replace('\u00A0', ' ')
+            .Replace("\uFB00", "ff")
+            .Replace("\uFB01", "fi")
+            .Replace("\uFB02", "fl")
+            .Replace("\uFB03", "ffi")
+            .Replace("\uFB04", "ffl")
+            .Replace("\uFB05", "st")
+            .Replace("\uFB06", "st");
     }
 
     private static bool IsVisionSupportedImageMime(string? contentType) =>

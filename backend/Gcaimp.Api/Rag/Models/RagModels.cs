@@ -128,6 +128,14 @@ public sealed record IloCoverageItem(
     string EvidenceSummary,
     IReadOnlyList<RagCitation> Citations);
 
+public sealed record ExamFacetFinding(
+    string PartId,
+    IReadOnlyList<string> RequiredConcepts,
+    string Status,
+    string EvidenceQuote,
+    string Explanation,
+    IReadOnlyList<RagCitation> Citations);
+
 public sealed record ExamQuestionFinding(
     int QuestionNumber,
     string QuestionSummary,
@@ -137,6 +145,7 @@ public sealed record ExamQuestionFinding(
     IReadOnlyList<RagCitation> Citations)
 {
     public IReadOnlyList<RagCitation> PreviouslyAssessedCitations { get; init; } = [];
+    public IReadOnlyList<ExamFacetFinding> FacetFindings { get; init; } = [];
 }
 
 public sealed record SlidesAndOrderingResult(

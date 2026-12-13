@@ -329,10 +329,10 @@ public sealed partial class MaterialIngestionService(
             return explicitLectureNumber.Value;
         }
 
-        var match = LectureNumberInFilenameRegex().Match(fileName);
-        if (match.Success && int.TryParse(match.Groups[1].Value, out var parsed) && parsed > 0)
+        var parsedLecture = ResolveLectureNumberFromFilename(category, fileName);
+        if (parsedLecture.HasValue)
         {
-            return parsed;
+            return parsedLecture.Value;
         }
 
         var maxSlideLecture = await sqlExecutor.ExecuteScalarAsync<int?>(
@@ -353,12 +353,36 @@ public sealed partial class MaterialIngestionService(
         return maxSlideLecture ?? 0;
     }
 
+    public static int? ResolveLectureNumberFromFilename(string category, string fileName)
+    {
+        var baseName = Path.GetFileNameWithoutExtension(fileName);
+        var explicitMatch = ExplicitLectureInFilenameRegex().Match(baseName);
+        if (explicitMatch.Success && int.TryParse(explicitMatch.Groups[1].Value, out var parsedExplicit) && parsedExplicit > 0)
+        {
+            return parsedExplicit;
+        }
+
+        if (!string.Equals(category, MaterialCategories.Exam, StringComparison.OrdinalIgnoreCase))
+        {
+            var shortMatch = ShortLectureInFilenameRegex().Match(baseName);
+            if (shortMatch.Success && int.TryParse(shortMatch.Groups[1].Value, out var parsedShort) && parsedShort > 0)
+            {
+                return parsedShort;
+            }
+        }
+
+        return null;
+    }
+
     private static string SanitizePathSegment(string value)
     {
         var invalid = Path.GetInvalidFileNameChars();
         return new string(value.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
     }
 
-    [GeneratedRegex(@"(?:lecture|lec|week|l)[\s_\-]*0*(\d{1,3})", RegexOptions.IgnoreCase)]
-    private static partial Regex LectureNumberInFilenameRegex();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:lecture|lec|week)[\s_\-]*0*(\d{1,2})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
+    private static partial Regex ExplicitLectureInFilenameRegex();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])l[\s_\-]*0*(\d{1,2})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
+    private static partial Regex ShortLectureInFilenameRegex();
 }
