@@ -16,6 +16,8 @@ GIU Curriculum and Academic Innovation Management Platform: SQL Server database,
 | `GCAIMP_Reference_Answers.pdf` | Reference answers: every procedure, function and execution, per person | Nobody |
 | `pdfs/Reference_Executions_<Name>.pdf` | Reference executions for your part, to check your own calls | Nobody |
 
+For a fresh local database, run `.\scripts\build-database.ps1`. It applies the complete table and sample-data scripts, then verifies every table declared by `Tables.sql`. It refuses to replay those scripts when `GCAIMP` already exists. For an existing database, run `.\scripts\verify-database-schema.ps1`; it exits with an error listing any missing tables.
+
 ## How we work on procedures and executions
 
 Each team member has their own branch and their own file. Nobody writes directly in `Procedures.sql` on `main`. When you merge your branch into `main`, CI/CD glues everyone's work into the main `Procedures.sql`.
@@ -94,7 +96,7 @@ If the run fails (red ❌ in the **Actions** tab), `Procedures.sql` is **not** u
 
 ### RAG vector storage
 
-The RAG API stores embeddings in SQL Server 2025 (17.x). Apply `Tables.sql` to new databases; on an existing database, run `scripts/migrate-vector-index-registry.sql` and `scripts/remove-vector-sync-outbox.sql` once. Stop the old API before running the latter; it drops the legacy outbox trigger/table and discards queued rows. The API creates one vector table per embedding endpoint/model identity and output dimension. Switching models or dimensions creates a separate store; inactive stores are retained for rollback and reuse.
+The RAG API stores embeddings in SQL Server 2025 (17.x). Apply `Tables.sql` to new databases. On an existing database that predates RAG material storage, run `scripts/migrate-rag-material-tables.sql` and `scripts/migrate-vector-index-registry.sql`; run `scripts/remove-vector-sync-outbox.sql` once if upgrading from the legacy outbox version. Stop the old API before running the latter; it drops the legacy outbox trigger/table and discards queued rows. The API creates one vector table per embedding endpoint/model identity and output dimension. Switching models or dimensions creates a separate store; inactive stores are retained for rollback and reuse.
 
 The native SQL Server `VECTOR` type is dimensioned per column. SQL Server supports up to 1,998 float32 dimensions or 3,996 float16 dimensions. The configured Gemini embedding models produce 3,072 dimensions by default, stored as float16; this reduces numeric precision. Dimensions above 3,996 are rejected. SQL Server 2025 float16 and vector-index features are preview features, so explicitly opt in by running `scripts/enable-sqlserver-vector-preview.sql`. Float16 vectors are not supported on SQL Server running on ARM64. Gemini Embedding 2 uses Google's native `embedContent` API for text and multimodal query/document inputs; exam question images are paired with their question text, and image descriptions use the configured chat model.
 

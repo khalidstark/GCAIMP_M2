@@ -10,6 +10,7 @@ import { AccreditationPage } from './pages/AccreditationPage';
 import { DashboardsPage } from './pages/DashboardsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { CurriculumPage } from './pages/CurriculumPage';
+import { CurriculumRagPage } from './pages/CurriculumRagPage';
 import { InnovationPage } from './pages/InnovationPage';
 import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
@@ -23,7 +24,7 @@ import './component3.css';
 import './general.css';
 import './experience.css';
 
-export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
+export type TabKey = 'overview' | 'members' | 'curriculum' | 'curriculum-rag' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
 interface Tab {
   key: TabKey;
@@ -35,6 +36,7 @@ const TABS: Tab[] = [
   { key: 'overview', label: 'Overview', icon: 'grid' },
   { key: 'members', label: 'Members', icon: 'users' },
   { key: 'curriculum', label: 'Curriculum', icon: 'book' },
+  { key: 'curriculum-rag', label: 'Curriculum RAG', icon: 'book' },
   { key: 'offerings', label: 'Offerings', icon: 'calendar' },
   { key: 'innovation', label: 'Innovation', icon: 'bulb' },
 ];
@@ -192,6 +194,7 @@ export default function App() {
           {activeTab === 'overview' && <OverviewPage shortcuts={tabs} onNavigate={(tab) => navigate(tab)} />}
           {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
+          {activeTab === 'curriculum-rag' && <CurriculumRagPage />}
           {activeTab === 'offerings' && session && <OfferingsPage session={session} />}
           {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
           {activeTab === 'innovation' && <InnovationPage session={session} />}

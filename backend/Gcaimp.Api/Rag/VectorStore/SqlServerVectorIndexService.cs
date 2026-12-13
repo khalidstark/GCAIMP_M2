@@ -124,9 +124,10 @@ public sealed class SqlServerVectorIndexService(
         IReadOnlyCollection<string> categories,
         int? maxLectureNumber = null,
         int limit = 8,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<int>? materialIds = null)
     {
-        if (queryVector.Length == 0 || categories.Count == 0)
+        if (queryVector.Length == 0 || categories.Count == 0 || materialIds is { Count: 0 })
         {
             return [];
         }
@@ -147,7 +148,8 @@ public sealed class SqlServerVectorIndexService(
             return [];
         }
 
-        var filter = BuildFilter(distinctCategories, maxLectureNumber);
+        var distinctMaterialIds = materialIds?.Distinct().ToList();
+        var filter = BuildFilter(distinctCategories, maxLectureNumber, distinctMaterialIds);
         var parameters = new List<SqlParameter>
         {
             new("@CourseCode", SqlDbType.VarChar, 20) { Value = courseCode.Trim() },
@@ -180,7 +182,7 @@ public sealed class SqlServerVectorIndexService(
         {
             await EnsureVectorIndexAsync(registeredStore, cancellationToken);
             var vectorType = GetVectorType(registeredStore);
-            var approximateFilter = BuildFilter(distinctCategories, maxLectureNumber, "v");
+            var approximateFilter = BuildFilter(distinctCategories, maxLectureNumber, distinctMaterialIds, "v");
             searchSql = $$"""
                 SELECT TOP ({{safeLimit}}) WITH APPROXIMATE
                     v.ChunkID,
@@ -462,6 +464,7 @@ public sealed class SqlServerVectorIndexService(
     private static FilterParts BuildFilter(
         IReadOnlyList<string> categories,
         int? maxLectureNumber,
+        IReadOnlyList<int>? materialIds = null,
         string? tableAlias = null)
     {
         var prefix = string.IsNullOrWhiteSpace(tableAlias) ? string.Empty : $"{tableAlias}.";
@@ -477,6 +480,13 @@ public sealed class SqlServerVectorIndexService(
         {
             conditions.Add($"{prefix}LectureNumber <= @MaxLectureNumber");
         }
+        var materialIdParameters = materialIds?
+            .Select((_, index) => $"@MaterialId{index}")
+            .ToList();
+        if (materialIdParameters is { Count: > 0 })
+        {
+            conditions.Add($"{prefix}MaterialID IN ({string.Join(", ", materialIdParameters)})");
+        }
 
         var parameters = categories
             .Select((category, index) => new SqlParameter($"@Category{index}", SqlDbType.VarChar, 30) { Value = category })
@@ -484,6 +494,11 @@ public sealed class SqlServerVectorIndexService(
         if (maxLectureNumber.HasValue)
         {
             parameters.Add(new SqlParameter("@MaxLectureNumber", SqlDbType.Int) { Value = maxLectureNumber.Value });
+        }
+        if (materialIds is not null)
+        {
+            parameters.AddRange(materialIds.Select((materialId, index) =>
+                new SqlParameter($"@MaterialId{index}", SqlDbType.Int) { Value = materialId }));
         }
 
         return new FilterParts(string.Join(" AND ", conditions), parameters);

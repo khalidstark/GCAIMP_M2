@@ -8,6 +8,7 @@ describe('visibleTabKeys', () => {
       'overview',
       'members',
       'curriculum',
+      'curriculum-rag',
       'offerings',
       'innovation',
       'notifications',

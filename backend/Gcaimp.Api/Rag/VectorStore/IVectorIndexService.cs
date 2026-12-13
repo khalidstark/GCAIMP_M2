@@ -20,7 +20,8 @@ public interface IVectorIndexService
         IReadOnlyCollection<string> categories,
         int? maxLectureNumber = null,
         int limit = 8,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<int>? materialIds = null);
 
     Task DeleteByMaterialAsync(
         int materialId,

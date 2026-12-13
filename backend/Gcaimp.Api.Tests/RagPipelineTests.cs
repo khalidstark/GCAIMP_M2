@@ -565,7 +565,10 @@ public sealed class CurriculumRagEvaluatorTests
             new FakeWebHostEnvironment(),
             NullLogger<CurriculumRagEvaluator>.Instance);
 
-        var result = await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
+        var result = await evaluator.EvaluateAsync(
+            "CSEN501",
+            5,
+            new RunEvaluationRequest("ExamReadiness", MaterialIds: [10]));
 
         Assert.Equal(77, result.EvaluationId);
         Assert.Equal(50m, result.OverallScore);
@@ -582,6 +585,7 @@ public sealed class CurriculumRagEvaluatorTests
         // Verify strict lecture cutoff and per-facet candidate limits were preserved.
         Assert.Contains(vectorIndex.SearchCalls, c => c.MaxLectureNumber == 6 && c.Categories.Contains("Slide"));
         Assert.Contains(vectorIndex.SearchCalls, c => c.MaxLectureNumber is null && c.Categories.Contains("Textbook"));
+        Assert.All(vectorIndex.SearchCalls, call => Assert.Equal([10], call.MaterialIds));
         Assert.All(
             vectorIndex.SearchCalls.Where(c => c.Categories.Contains("Slide") || c.Categories.Contains("Assignment")),
             call => Assert.Equal(3, call.Limit));
@@ -595,6 +599,41 @@ public sealed class CurriculumRagEvaluatorTests
         Assert.Contains("Depends on earlier questions: 1.", llm.JsonCalls[1].UserPrompt);
         Assert.False(exam.IsPartial);
         Assert.Empty(exam.UncoveredParts);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_RejectsMaterialIdsOutsideTheSelectedCourse()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSEN501", ["Title"] = "Databases", ["Description"] = "DB Systems" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 10,
+                ["Category"] = "Slide",
+                ["Title"] = "Lecture 3 - SQL",
+                ["LectureNumber"] = 3,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+
+        var evaluator = new CurriculumRagEvaluator(
+            sql,
+            new FakeVectorIndexService(),
+            new FakeEmbeddingClient(),
+            new FakeLlmClient(),
+            new TextChunker(),
+            new DocumentTextExtractor(new FakeLlmClient(), new RagOptions()),
+            new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness", MaterialIds: [999])));
+
+        Assert.Contains("Invalid IDs: 999", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -867,7 +906,8 @@ public sealed class SqlServerVectorIndexServiceTests
             "CSEN501",
             [1f, 0f, 0f],
             [MaterialCategories.Slide],
-            maxLectureNumber: 6);
+            maxLectureNumber: 6,
+            materialIds: [101]);
 
         var hit = Assert.Single(hits);
         Assert.Equal(1001, hit.ChunkId);
@@ -875,6 +915,8 @@ public sealed class SqlServerVectorIndexServiceTests
         Assert.Contains(sql.QueryCommands, query => query.Contains("VECTOR_DISTANCE", StringComparison.Ordinal));
         Assert.Contains(sql.QueryCommands, query =>
             query.Contains("LectureNumber <= @MaxLectureNumber", StringComparison.Ordinal));
+        Assert.Contains(sql.QueryCommands, query =>
+            query.Contains("MaterialID IN (@MaterialId0)", StringComparison.Ordinal));
         Assert.Equal("Third Normal Form eliminates transitive dependencies.", hit.TextContent);
     }
 
@@ -896,12 +938,17 @@ public sealed class SqlServerVectorIndexServiceTests
         ]);
 
         var service = new SqlServerVectorIndexService(options, sql);
-        var hits = await service.SearchAsync("CSEN501", [1f, 0f, 0f], [MaterialCategories.Slide]);
+        var hits = await service.SearchAsync(
+            "CSEN501",
+            [1f, 0f, 0f],
+            [MaterialCategories.Slide],
+            materialIds: [101]);
 
         Assert.Single(hits);
         Assert.Contains(sql.QueryCommands, query =>
             query.Contains("WITH APPROXIMATE", StringComparison.Ordinal) &&
-            query.Contains("VECTOR_SEARCH", StringComparison.Ordinal));
+            query.Contains("VECTOR_SEARCH", StringComparison.Ordinal) &&
+            query.Contains("v.MaterialID IN (@MaterialId0)", StringComparison.Ordinal));
         Assert.Contains(sql.ExecutedCommands, command =>
             command.Contains("CREATE VECTOR INDEX", StringComparison.Ordinal));
     }
@@ -1049,7 +1096,12 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
 {
     public List<IndexedChunkPoint> UpsertedChunks { get; } = [];
     public List<VectorSearchHit> HitsToReturn { get; } = [];
-    public List<(string CourseCode, IReadOnlyCollection<string> Categories, int? MaxLectureNumber, int Limit)> SearchCalls { get; } = [];
+    public List<(
+        string CourseCode,
+        IReadOnlyCollection<string> Categories,
+        int? MaxLectureNumber,
+        int Limit,
+        IReadOnlyCollection<int>? MaterialIds)> SearchCalls { get; } = [];
     public Func<float[], IReadOnlyCollection<string>, int?, IReadOnlyList<VectorSearchHit>>? SearchResultsProvider { get; set; }
 
     public Task UpsertChunksAsync(IReadOnlyList<IndexedChunkPoint> chunks, CancellationToken cancellationToken = default)
@@ -1070,19 +1122,19 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
         IReadOnlyCollection<string> categories,
         int? maxLectureNumber = null,
         int limit = 8,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyCollection<int>? materialIds = null)
     {
-        SearchCalls.Add((courseCode, categories, maxLectureNumber, limit));
-        if (SearchResultsProvider is not null)
-        {
-            return Task.FromResult<IReadOnlyList<VectorSearchHit>>(
-                SearchResultsProvider(queryVector, categories, maxLectureNumber).Take(limit).ToList());
-        }
+        SearchCalls.Add((courseCode, categories, maxLectureNumber, limit, materialIds));
+        var sourceHits = SearchResultsProvider is not null
+            ? SearchResultsProvider(queryVector, categories, maxLectureNumber)
+            : HitsToReturn;
 
-        var filtered = HitsToReturn
+        var filtered = sourceHits
             .Where(h => string.Equals(h.CourseCode, courseCode, StringComparison.OrdinalIgnoreCase))
             .Where(h => categories.Contains(h.Category))
             .Where(h => !maxLectureNumber.HasValue || h.LectureNumber <= maxLectureNumber.Value)
+            .Where(h => materialIds is null || materialIds.Contains(h.MaterialId))
             .Take(limit)
             .ToList();
         return Task.FromResult<IReadOnlyList<VectorSearchHit>>(filtered);

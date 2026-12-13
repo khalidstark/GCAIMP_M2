@@ -95,7 +95,48 @@ public sealed class CurriculumRagEvaluator(
         }
 
         var courseTitle = Convert.ToString(courseRows[0]["Title"]) ?? trimmedCourse;
+        var selectedMaterialIds = request.MaterialIds?.Distinct().ToArray();
+        if (selectedMaterialIds is { Length: 0 })
+        {
+            throw new ArgumentException("Select at least one course material for evaluation.", nameof(request));
+        }
+
         var materials = await LoadMaterialsAsync(trimmedCourse, cancellationToken);
+        if (request.ExamMaterialId is int examMaterialId &&
+            !materials.Any(material =>
+                material.MaterialId == examMaterialId &&
+                string.Equals(material.Category, MaterialCategories.Exam, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException(
+                $"Exam material '{examMaterialId}' does not belong to course '{trimmedCourse}'.",
+                nameof(request));
+        }
+
+        if (selectedMaterialIds is not null)
+        {
+            var availableMaterialIds = materials
+                .Where(material => !string.Equals(
+                    material.Category,
+                    MaterialCategories.Exam,
+                    StringComparison.OrdinalIgnoreCase))
+                .Select(material => material.MaterialId)
+                .ToHashSet();
+            var invalidMaterialIds = selectedMaterialIds.Where(id => !availableMaterialIds.Contains(id)).ToArray();
+            if (invalidMaterialIds.Length > 0)
+            {
+                throw new ArgumentException(
+                    $"Selected materials must belong to course '{trimmedCourse}' and cannot be exams. Invalid IDs: {string.Join(", ", invalidMaterialIds)}.",
+                    nameof(request));
+            }
+
+            var selectedMaterialIdSet = selectedMaterialIds.ToHashSet();
+            materials = materials
+                .Where(material =>
+                    string.Equals(material.Category, MaterialCategories.Exam, StringComparison.OrdinalIgnoreCase) ||
+                    selectedMaterialIdSet.Contains(material.MaterialId))
+                .ToList();
+        }
+
         var materialTitleLookup = materials.ToDictionary(m => m.MaterialId, m => m.Title);
 
         SlidesAndOrderingResult? slidesResult = null;
@@ -104,7 +145,12 @@ public sealed class CurriculumRagEvaluator(
         if (canonicalType is EvaluationTypes.SlidesAndOrdering or EvaluationTypes.FullCourse)
         {
             slidesResult = await EvaluateSlidesAndOrderingAsync(
-                trimmedCourse, courseTitle, materials, materialTitleLookup, cancellationToken);
+                trimmedCourse,
+                courseTitle,
+                materials,
+                materialTitleLookup,
+                selectedMaterialIds,
+                cancellationToken);
         }
 
         if (canonicalType is EvaluationTypes.ExamReadiness or EvaluationTypes.FullCourse)
@@ -117,7 +163,7 @@ public sealed class CurriculumRagEvaluator(
             foreach (var exam in exams)
             {
                 var examResult = await EvaluateSingleExamAsync(
-                    trimmedCourse, exam, materialTitleLookup, cancellationToken);
+                    trimmedCourse, exam, materialTitleLookup, selectedMaterialIds, cancellationToken);
                 examResults.Add(examResult);
             }
         }
@@ -202,6 +248,7 @@ public sealed class CurriculumRagEvaluator(
         string courseTitle,
         IReadOnlyList<MaterialRecord> materials,
         IReadOnlyDictionary<int, string> materialTitleLookup,
+        IReadOnlyList<int>? selectedMaterialIds,
         CancellationToken cancellationToken)
     {
         var ilos = await sqlExecutor.QueryAsync(
@@ -255,7 +302,8 @@ public sealed class CurriculumRagEvaluator(
                 [MaterialCategories.Textbook, MaterialCategories.Assignment, MaterialCategories.Slide],
                 maxLectureNumber: null,
                 limit: 5,
-                cancellationToken);
+                cancellationToken: cancellationToken,
+                materialIds: selectedMaterialIds);
 
             foreach (var hit in hits)
             {
@@ -412,6 +460,7 @@ public sealed class CurriculumRagEvaluator(
         string courseCode,
         MaterialRecord exam,
         IReadOnlyDictionary<int, string> materialTitleLookup,
+        IReadOnlyList<int>? selectedMaterialIds,
         CancellationToken cancellationToken)
     {
         var examChunkRows = await sqlExecutor.QueryAsync(
@@ -510,7 +559,8 @@ public sealed class CurriculumRagEvaluator(
                 [MaterialCategories.Slide, MaterialCategories.Assignment],
                 maxLectureNumber: exam.LectureNumber,
                 limit: DeliveredCandidatesPerQuery,
-                cancellationToken);
+                cancellationToken: cancellationToken,
+                materialIds: selectedMaterialIds);
             AddSearchCandidates(
                 searchCandidates,
                 query,
@@ -524,7 +574,8 @@ public sealed class CurriculumRagEvaluator(
                 [MaterialCategories.Textbook],
                 maxLectureNumber: null,
                 limit: TextbookCandidatesPerQuery,
-                cancellationToken);
+                cancellationToken: cancellationToken,
+                materialIds: selectedMaterialIds);
             AddSearchCandidates(
                 searchCandidates,
                 query,

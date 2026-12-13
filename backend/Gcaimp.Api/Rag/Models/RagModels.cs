@@ -182,7 +182,8 @@ public sealed record CurriculumEvaluationDto(
 public sealed record RunEvaluationRequest(
     [Required] string EvaluationType,
     int? SemesterId = null,
-    int? ExamMaterialId = null);
+    int? ExamMaterialId = null,
+    IReadOnlyList<int>? MaterialIds = null);
 
 public sealed record CreateProposalFromEvaluationRequest(
     [Required, MaxLength(150)] string Title,
