@@ -106,3 +106,37 @@ Material chunk rows and their vector rows are written or deleted in the same SQL
 
 The search policy uses exact cosine distance for at most 50,000 filtered candidates and approximate DiskANN search above that threshold. A DiskANN index is created lazily on the first search above the threshold; the engine requires at least 100 non-NULL vectors, which the larger candidate threshold already guarantees. Approximate search can trade some recall for speed. Changing the embedding model does not automatically regenerate existing vectors; re-ingest materials that need to move to a new model store. Existing Qdrant vectors are not copied.
 
+## Docker Compose (Deployment-Ready Stack)
+
+`docker-compose.yml` defines a segmented production-style stack consisting of four long-running services plus an idempotent database bootstrapper:
+
+- **`sqlserver`** (`mcr.microsoft.com/mssql/server:2025-latest`): SQL Server 2025 engine for `GCAIMP` relational data and native `VECTOR` embeddings, attached only to the isolated `internal` bridge network.
+- **`db-init`**: One-shot initializer that waits for `sqlserver` to become healthy, creates `GCAIMP` via `Tables.sql`, `Insertions.sql` (when `SEED_SAMPLE_DATA=true`), and `Procedures.sql` if absent, and enables vector preview features via `scripts/enable-sqlserver-vector-preview.sql`.
+- **`api`** (`backend/Gcaimp.Api/Dockerfile`): .NET 10 ASP.NET Core Web API running as a non-root user on port `8080`, configured for forwarded proxy headers and bridged across `internal` and `edge`.
+- **`ui`** (`frontend/Dockerfile`): Multi-stage Node 24 build served by `nginxinc/nginx-unprivileged` on port `8080` with SPA routing fallback and immutable asset caching on `edge`.
+- **`nginx`** (`docker/nginx/nginx.conf`, `docker/nginx/default.conf`): Public reverse proxy on `${HTTP_PORT:-80}:80` routing `/api/` and `/uploads/` to `api` (with 60 MB upload allowance and 300s RAG evaluation timeouts) and `/` to `ui`.
+
+### Persistent Volumes & Networks
+
+- **Volumes**: `sqlserver_data` (`/var/opt/mssql`), `api_uploads` (`/app/wwwroot/uploads`), and `api_dataprotection` (`/home/app/.aspnet/DataProtection-Keys`).
+- **Networks**: `edge` (external traffic between `nginx`, `ui`, and `api`) and `internal` (`internal: true`, isolating `sqlserver` and `db-init` from direct outside access).
+
+### Usage
+
+1. Copy `.env.example` to `.env` and set `SA_PASSWORD` (strong SQL Server password) and your `RAG_*` API key(s):
+   ```bash
+   cp .env.example .env
+   ```
+2. Validate or start the stack:
+   ```bash
+   docker compose config
+   docker compose up -d --build
+   ```
+3. Stop the stack (preserving database and upload volumes):
+   ```bash
+   docker compose down
+   ```
+
+To enable HTTPS in production, uncomment the TLS `server` block in `docker/nginx/default.conf`, mount your certificate directory into `nginx` (`./certs:/etc/nginx/certs:ro`), expose port `443:443` in `docker-compose.yml`, and set `APP_ORIGIN=https://<your-domain>` in `.env`.
+
+
