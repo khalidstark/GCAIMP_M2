@@ -694,10 +694,19 @@ CREATE PROCEDURE AddProgram
     @FacultyID int
 AS
 BEGIN
+    IF @Name IS NULL OR LTRIM(RTRIM(@Name)) = ''
+        PRINT 'Error: Program name is required.';
+    ELSE IF NOT EXISTS (SELECT 1 FROM Faculty WHERE FacultyID = @FacultyID)
+        PRINT 'Error: the selected faculty does not exist.';
+    ELSE IF EXISTS (SELECT 1 FROM Program WHERE Name = @Name AND FacultyID = @FacultyID)
+        PRINT 'Error: a program with this name already exists in the selected faculty.';
+    ELSE
+    BEGIN
     INSERT INTO Program (Name, DegreeLevel, TotalCreditHours, StandardDuration, Description, FacultyID)
     VALUES (@Name, @DegreeLevel, @TotalCreditHours, @StandardDuration, @Description, @FacultyID);
 
     SELECT SCOPE_IDENTITY() AS ProgramID;
+    END
 END;
 GO
 
@@ -716,13 +725,13 @@ AS
 BEGIN
     IF @CourseType NOT IN ('Core', 'Elective')
     BEGIN
-        PRINT 'Course type must be Core or Elective.';
+        PRINT 'Error: Course type must be Core or Elective.';
         RETURN;
     END
 
     IF EXISTS (SELECT 1 FROM Course WHERE CourseCode = @CourseCode)
     BEGIN
-        PRINT 'This course already exists.';
+        PRINT 'Error: This course already exists.';
         RETURN;
     END
 
