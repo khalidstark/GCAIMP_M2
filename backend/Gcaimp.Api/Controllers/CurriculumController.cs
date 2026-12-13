@@ -13,7 +13,10 @@ namespace Gcaimp.Api.Controllers;
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
-public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerBase
+public sealed class CurriculumController(
+    ISqlExecutor sqlExecutor,
+    NotificationService notificationService,
+    ILogger<CurriculumController> logger) : ControllerBase
 {
     [HttpGet("programs")]
     public async Task<IActionResult> GetPrograms(CancellationToken cancellationToken)
@@ -778,31 +781,14 @@ public sealed class CurriculumController(ISqlExecutor sqlExecutor) : ControllerB
         string decision,
         CancellationToken cancellationToken)
     {
-        var ownerQuery = string.Equals(itemType, "Proposal", StringComparison.OrdinalIgnoreCase)
-            ? "SELECT ProposerID AS OwnerID FROM dbo.Modification_Proposal WHERE ProposalID = @ItemID"
-            : "SELECT SubmitterID AS OwnerID FROM dbo.Innovation_Initiative WHERE InitiativeID = @ItemID";
-
-        var ownerId = await sqlExecutor.ExecuteScalarAsync<int?>(
-            ownerQuery,
-            [new SqlParameter("@ItemID", itemId)],
-            CommandType.Text,
-            cancellationToken);
-
-        if (ownerId is null)
+        try
         {
-            return;
+            await notificationService.NotifyDecisionAsync(itemType, itemId, decision, cancellationToken);
         }
-
-        await sqlExecutor.ExecuteWithResultAsync(
-            "dbo.NotifyApprovalDecision",
-            [
-                new SqlParameter("@MemberID", ownerId.Value),
-                new SqlParameter("@ItemType", itemType),
-                new SqlParameter("@ItemID", itemId),
-                new SqlParameter("@Decision", decision)
-            ],
-            CommandType.StoredProcedure,
-            cancellationToken);
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to send decision notification for {ItemType} {ItemId}.", itemType, itemId);
+        }
     }
 
     private bool TryGetCurrentMemberId(out int memberId) =>

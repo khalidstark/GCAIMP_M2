@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { component3Api, type SubmitProposalBody } from '../../api/component3';
 import { problemOf } from '../../api/component5';
-import type { NoticeState } from '../../components/Notice';
+import { Notice, type NoticeState } from '../../components/Notice';
 import { LIMITS, validateProposal, type ProposalDraft } from '../../lib/validation';
 import { useLoad } from '../../lib/useLoad';
 
@@ -92,7 +92,7 @@ export function ProposalForm({ className = '', onNotice, onCancel, onDone }: Pro
   }
 
   if (loadError) {
-    return <p className="error-text">{loadError.message} {loadError.reason}</p>;
+    return <Notice notice={{ kind: 'error', problem: loadError }} onClose={() => undefined} />;
   }
   if (!ready) {
     return <p className="muted">Loading the course, program and version lists…</p>;
@@ -109,7 +109,16 @@ export function ProposalForm({ className = '', onNotice, onCancel, onDone }: Pro
       <form className="form-grid" onSubmit={submit}>
         <label>
           Course
-          <select value={draft.courseCode} onChange={(e) => update('courseCode', e.target.value)}>
+          <select
+            value={draft.courseCode}
+            onChange={(e) => {
+              setDraft((current) => ({
+                ...current,
+                courseCode: e.target.value,
+                assessmentId: null,
+              }));
+            }}
+          >
             <option value="">Choose a course…</option>
             {courses.data?.map((c) => (
               <option key={c.CourseCode} value={c.CourseCode}>{c.CourseCode} · {c.Title}</option>

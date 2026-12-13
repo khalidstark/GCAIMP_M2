@@ -35,7 +35,10 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
       .catch((err) => setNotice({ kind: 'error', problem: problemOf(err) }));
   }, []);
 
+  const isDean = session.roles.includes(ROLES.dean);
   const isManagement = session.roles.includes(ROLES.management);
+  const [scope, setScope] = useState<'university' | 'faculty'>('university');
+  const activeIsManagement = isManagement && (!isDean || scope === 'university');
   const semesterLabel = String(semesters.find((s) => Number(s.SemesterID) === semesterId)?.Label ?? '');
 
   return (
@@ -45,9 +48,9 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
 
         <ReportHero
           eyebrow={semesterLabel || 'Dashboard'}
-          light={isManagement ? 'See every faculty' : 'Your faculty,'}
-          bold={isManagement ? 'at a glance' : 'this semester'}
-          text={isManagement ? 'Initiatives, approvals and tool adoption this semester.' : `${session.facultyName ?? 'Faculty'}: initiatives, approvals and outcomes.`}
+          light={activeIsManagement ? 'See every faculty' : 'Your faculty,'}
+          bold={activeIsManagement ? 'at a glance' : 'this semester'}
+          text={activeIsManagement ? 'Initiatives, approvals and tool adoption this semester.' : `${session.facultyName ?? 'Faculty'}: initiatives, approvals and outcomes.`}
           open={reportOpen}
           onReady={() => { setReplay((r) => r + 1); setReportOpen(true); }}
           onClose={() => setReportOpen(false)}
@@ -58,40 +61,48 @@ export function DashboardsPage({ session, onNavigate, onCountChange }: Props) {
             open={reportOpen}
             semesterId={semesterId}
             semesterLabel={semesterLabel}
-            isManagement={isManagement}
+            isManagement={activeIsManagement}
             onClose={() => setReportOpen(false)}
           />
         )}
 
         <div className="section-head">
           <h3>This semester</h3>
-          <label className="pill-select">
-            <Icon name="calendar" size={16} />
-            <select value={semesterId ?? ''} onChange={(e) => setSemesterId(Number(e.target.value))} aria-label="Semester">
-              {semesters.map((s) => (
-                <option key={String(s.SemesterID)} value={String(s.SemesterID)}>{s.Label}</option>
-              ))}
-            </select>
-          </label>
+          <div className="row-actions">
+            {isDean && isManagement && (
+              <div className="general-tab-list" role="tablist" aria-label="Dashboard scope">
+                <button type="button" role="tab" aria-selected={scope === 'university'} onClick={() => setScope('university')}>University</button>
+                <button type="button" role="tab" aria-selected={scope === 'faculty'} onClick={() => setScope('faculty')}>My faculty</button>
+              </div>
+            )}
+            <label className="pill-select">
+              <Icon name="calendar" size={16} />
+              <select value={semesterId ?? ''} onChange={(e) => setSemesterId(Number(e.target.value))} aria-label="Semester">
+                {semesters.map((s) => (
+                  <option key={String(s.SemesterID)} value={String(s.SemesterID)}>{s.Label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
 
-        {semesterId !== null && isManagement && <UniversityDashboard semesterId={semesterId} replay={replay} onNavigate={onNavigate} />}
-        {semesterId !== null && !isManagement && <FacultyDashboard semesterId={semesterId} replay={replay} onNavigate={onNavigate} />}
+        {semesterId !== null && activeIsManagement && <UniversityDashboard semesterId={semesterId} replay={replay} onNavigate={onNavigate} />}
+        {semesterId !== null && !activeIsManagement && <FacultyDashboard semesterId={semesterId} replay={replay} onNavigate={onNavigate} />}
       </div>
 
       <aside className="dash-side">
         <NotificationsPreview onNavigate={onNavigate} onCountChange={onCountChange} />
-        {isManagement ? <TopToolCard /> : null}
+        {activeIsManagement ? <TopToolCard /> : null}
         <button type="button" className="amber-card" onClick={() => onNavigate('notifications')}>
           <span className="amber-head">
-            {isManagement ? 'Broadcast an announcement' : 'Open your inbox'}
+            {activeIsManagement ? 'Broadcast an announcement' : 'Open your inbox'}
             <Icon name="arrow" size={18} />
           </span>
           <span className="amber-body">
             <span className="amber-tile"><Icon name="megaphone" size={24} /></span>
             <span>
-              <strong>{isManagement ? 'Reach every member of a role' : 'Decisions on your items'}</strong>
-              <small>{isManagement ? 'Deans, reviewers, instructors…' : 'Approvals, returns and escalations'}</small>
+              <strong>{activeIsManagement ? 'Reach every member of a role' : 'Decisions on your items'}</strong>
+              <small>{activeIsManagement ? 'Deans, reviewers, instructors…' : 'Approvals, returns and escalations'}</small>
             </span>
           </span>
         </button>
@@ -402,16 +413,20 @@ function FacultyDashboard({ semesterId, replay, onNavigate }: { semesterId: numb
 function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab: TabKey) => void; onCountChange: () => void }) {
   const [rows, setRows] = useState<SqlRow[]>([]);
   const [popping, setPopping] = useState<number | null>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
 
   const load = () => component5Api.notifications(false).then((r) => setRows(r.slice(0, 4))).catch(() => setRows([]));
   useEffect(() => { load(); }, []);
 
   async function markRead(id: number) {
     setPopping(id);
+    setNotice(null);
     try {
       await component5Api.markRead(id);
       setRows((current) => current.map((r) => (Number(r.NotificationID) === id ? { ...r, ReadStatus: true } : r)));
       onCountChange();
+    } catch (err) {
+      setNotice({ kind: 'error', problem: problemOf(err) });
     } finally {
       window.setTimeout(() => setPopping(null), 600);
     }
@@ -425,6 +440,7 @@ function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab:
         <h3>Notifications</h3>
         <span className="muted small">{unread} unread</span>
       </div>
+      <Notice notice={notice} onClose={() => setNotice(null)} />
       {rows.length === 0 && <p className="muted small">Nothing yet.</p>}
       <ul className="mini-inbox">
         {rows.map((r) => {

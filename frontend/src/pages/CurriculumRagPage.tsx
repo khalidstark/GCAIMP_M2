@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { problemOf, ROLES, type Session } from '../api/component5';
 import { gcaimpApi } from '../api/gcaimp';
 import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
 import {
@@ -47,6 +48,12 @@ interface RagToast {
   kind: 'error' | 'success';
   title: string;
   message: string;
+  reason?: string;
+  steps?: string;
+}
+
+interface CurriculumRagPageProps {
+  session?: Session;
 }
 
 const EVALUATION_TYPES = [
@@ -69,11 +76,29 @@ function userErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-function evaluationErrorMessage(error: unknown): string {
+function evaluationErrorDetails(error: unknown): { message: string; reason: string; steps: string } {
   if (error instanceof ApiError && error.status >= 500) {
-    return 'An error occurred. Check the server logs for details.';
+    return {
+      message: 'An error occurred. Check the server logs for details.',
+      reason: 'The evaluation service returned a server error.',
+      steps: 'Wait a moment and run the evaluation again, or inspect the server logs for details.',
+    };
   }
-  return userErrorMessage(error, 'Evaluation could not be completed.');
+  const problem = problemOf(error);
+  if (error instanceof ApiError && error.status === 429) {
+    return {
+      message: AI_RATE_LIMIT_MESSAGE,
+      reason: problem.reason,
+      steps: problem.steps,
+    };
+  }
+  return error instanceof ApiError
+    ? problem
+    : {
+        message: userErrorMessage(error, 'Evaluation could not be completed.'),
+        reason: problem.reason,
+        steps: problem.steps,
+      };
 }
 
 function CitationList({ citations }: { citations: RagCitation[] }) {
@@ -293,7 +318,11 @@ function FindingsView({ evaluation }: { evaluation: CurriculumEvaluation }) {
   );
 }
 
-export function CurriculumRagPage() {
+export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
+  const roles = session?.roles ?? [ROLES.admin];
+  const canManageMaterials =
+    roles.includes(ROLES.admin) || roles.includes(ROLES.instructor) || roles.includes(ROLES.reviewer);
+  const canEvaluate = canManageMaterials || roles.includes(ROLES.dean);
   const [courses, setCourses] = useState<CourseChoice[]>([]);
   const [semesters, setSemesters] = useState<SemesterChoice[]>([]);
   const [courseCode, setCourseCode] = useState('');
@@ -330,8 +359,17 @@ export function CurriculumRagPage() {
     activeCourseCodeRef.current = courseCode;
   }, [courseCode]);
 
-  function showError(message: string, title = 'Action could not be completed') {
-    setToast({ kind: 'error', title, message });
+  function showError(message: string, title = 'Action could not be completed', details?: { reason?: string; steps?: string }) {
+    setToast({ kind: 'error', title, message, reason: details?.reason, steps: details?.steps });
+  }
+
+  function showErrorFrom(error: unknown, title: string, fallbackMessage: string) {
+    const problem = problemOf(error);
+    showError(
+      error instanceof ApiError ? problem.message : fallbackMessage,
+      title,
+      { reason: problem.reason, steps: problem.steps },
+    );
   }
 
   function showSuccess(message: string, title = 'Updated') {
@@ -387,7 +425,7 @@ export function CurriculumRagPage() {
         setCourseCode((current) => current || courseOptions[0]?.code || '');
       })
       .catch((error: unknown) => {
-        if (active) showError(error instanceof Error ? error.message : 'Unable to load courses.', 'Unable to load courses');
+        if (active) showErrorFrom(error, 'Unable to load courses', 'Unable to load courses.');
       });
 
     return () => {
@@ -422,7 +460,7 @@ export function CurriculumRagPage() {
         );
       })
       .catch((error: unknown) => {
-        if (active) showError(error instanceof Error ? error.message : 'Unable to load course materials.', 'Unable to load course materials');
+        if (active) showErrorFrom(error, 'Unable to load course materials', 'Unable to load course materials.');
       })
       .finally(() => {
         if (active) setDataLoaded(true);
@@ -466,7 +504,11 @@ export function CurriculumRagPage() {
     const fileInput = form.querySelector<HTMLInputElement>('input[name="file"]');
     const files = Array.from(fileInput?.files ?? []);
     if (files.length === 0) {
-      showError('Choose at least one material file to upload.', 'No files selected');
+      showError(
+        'Choose at least one material file to upload.',
+        'No files selected',
+        { reason: 'No files were attached to the upload form.', steps: 'Select one or more .pdf, .pptx, .docx, .txt, or .md files and submit again.' },
+      );
       return;
     }
 
@@ -547,6 +589,10 @@ export function CurriculumRagPage() {
               userErrorMessage(error, 'Refresh failed.')
             }`,
             'Refresh failed',
+            {
+              reason: problemOf(error).reason,
+              steps: 'Switch courses or reload the page to inspect the newly uploaded materials.',
+            },
           );
           return;
         }
@@ -559,6 +605,10 @@ export function CurriculumRagPage() {
         showError(
           `Indexed ${uploadedMaterialIds.length} of ${files.length} files. ${failedCount} failed, ${unknownCount} outcome(s) unknown, ${notAttemptedCount} not attempted. See batch results for details.`,
           'Upload partially completed',
+          {
+            reason: 'One or more files were rejected, rate-limited, or timed out during indexing.',
+            steps: 'Inspect the Batch results list below, wait if rate-limited, and retry any failed or unattempted files.',
+          },
         );
       } else if (uploadedMaterialIds.length > 0) {
         showSuccess(
@@ -571,7 +621,7 @@ export function CurriculumRagPage() {
         setToast(null);
       }
     } catch (error) {
-      showError(userErrorMessage(error, 'Material upload failed.'), 'Upload failed');
+      showErrorFrom(error, 'Upload failed', 'Material upload failed.');
     } finally {
       setUploadProgress(null);
       setIsUploading(false);
@@ -587,7 +637,7 @@ export function CurriculumRagPage() {
       await refreshCourseData(requestedCourseCode);
       showSuccess(`Removed "${material.title}" from the indexed library.`, 'Material removed');
     } catch (error) {
-      showError(error instanceof Error ? error.message : 'Material deletion failed.', 'Deletion failed');
+      showErrorFrom(error, 'Deletion failed', 'Material deletion failed.');
     }
   }
 
@@ -596,16 +646,28 @@ export function CurriculumRagPage() {
     if (!courseCode) return;
     const requestedCourseCode = courseCode;
     if (!dataLoaded || materialSelection.courseCode !== requestedCourseCode) {
-      showError('Wait for the active course materials to finish loading before evaluating.', 'Still loading');
+      showError(
+        'Wait for the active course materials to finish loading before evaluating.',
+        'Still loading',
+        { reason: 'Course materials are still being loaded.', steps: 'Wait a moment until loading completes, then click Run evaluation again.' },
+      );
       return;
     }
     if (selectedMaterialIds.length === 0) {
-      showError('Select at least one course material to use for evaluation.', 'No materials selected');
+      showError(
+        'Select at least one course material to use for evaluation.',
+        'No materials selected',
+        { reason: 'No indexed materials are selected for comparison.', steps: 'Check at least one course material in Course materials to compare and try again.' },
+      );
       return;
     }
     const availableIds = new Set(sourceMaterials.map((material) => material.materialId));
     if (selectedMaterialIds.some((id) => !availableIds.has(id))) {
-      showError('The selected materials are out of date. Refresh the active course and try again.', 'Materials out of date');
+      showError(
+        'The selected materials are out of date. Refresh the active course and try again.',
+        'Materials out of date',
+        { reason: 'The selected material list no longer matches the indexed course materials.', steps: 'Click Select all or reselect materials for the active course, then run again.' },
+      );
       return;
     }
 
@@ -632,7 +694,8 @@ export function CurriculumRagPage() {
         'Evaluation ready',
       );
     } catch (error) {
-      showError(evaluationErrorMessage(error), 'Evaluation failed');
+      const details = evaluationErrorDetails(error);
+      showError(details.message, 'Evaluation failed', { reason: details.reason, steps: details.steps });
     } finally {
       setIsEvaluating(false);
     }
@@ -683,6 +746,12 @@ export function CurriculumRagPage() {
             <div className="rag-toast-body">
               <strong>{toast.title}</strong>
               <p>{toast.message}</p>
+              {toast.kind === 'error' && toast.reason && toast.reason !== toast.message && (
+                <p><span className="notice-label">Why:</span> {toast.reason}</p>
+              )}
+              {toast.kind === 'error' && toast.steps && (
+                <p><span className="notice-label">How to fix:</span> {toast.steps}</p>
+              )}
             </div>
             <button
               type="button"
@@ -712,7 +781,8 @@ export function CurriculumRagPage() {
             <span className="rag-count">{materials.length} indexed</span>
           </div>
 
-          <form className="rag-upload-form" onSubmit={handleUpload}>
+          {canManageMaterials && (
+            <form className="rag-upload-form" onSubmit={handleUpload}>
             <div className="rag-form-heading">
               <strong>Add learning material</strong>
               <span>Upload the exam being evaluated as “Exam”; upload older papers as “Past exam” for historical context.</span>
@@ -788,7 +858,8 @@ export function CurriculumRagPage() {
                 </ul>
               </div>
             )}
-          </form>
+            </form>
+          )}
 
           <div className="rag-material-list">
             <div className="rag-list-heading">
@@ -813,14 +884,16 @@ export function CurriculumRagPage() {
                     <h4>{material.title}</h4>
                     <p>{material.fileName}</p>
                   </div>
-                  <button
-                    className="rag-text-button"
-                    type="button"
-                    onClick={() => handleDelete(material)}
-                    aria-label={`Remove ${material.title}`}
-                  >
-                    Remove
-                  </button>
+                  {canManageMaterials && (
+                    <button
+                      className="rag-text-button"
+                      type="button"
+                      onClick={() => handleDelete(material)}
+                      aria-label={`Remove ${material.title}`}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
                 <div className="rag-material-meta">
                   <span>
@@ -863,7 +936,8 @@ export function CurriculumRagPage() {
             <span className="rag-count">{evaluations.length} reports</span>
           </div>
 
-          <form className="rag-evaluation-form" onSubmit={handleEvaluate}>
+          {canEvaluate && (
+            <form className="rag-evaluation-form" onSubmit={handleEvaluate}>
             <label>
               Evaluation scope
               <select value={evaluationType} onChange={(event) => setEvaluationType(event.target.value)}>
@@ -967,7 +1041,8 @@ export function CurriculumRagPage() {
             >
               {isEvaluating ? 'Analyzing course evidence…' : 'Run evaluation'}
             </button>
-          </form>
+            </form>
+          )}
 
           <div className="rag-report-area">
             <div className="rag-list-heading">

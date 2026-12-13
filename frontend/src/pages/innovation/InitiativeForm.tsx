@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { component3Api } from '../../api/component3';
 import { component4Api, type RegisterInitiativeBody } from '../../api/component4';
 import { problemOf } from '../../api/component5';
-import type { NoticeState } from '../../components/Notice';
+import { Notice, type NoticeState } from '../../components/Notice';
 import { INITIATIVE_LIMITS, todayIso, validateInitiative, type InitiativeDraft } from '../../lib/initiatives';
 import { useLoad } from '../../lib/useLoad';
 
@@ -81,9 +81,9 @@ export function InitiativeForm({ className = '', onNotice, onCancel, onDone }: P
     }
   }
 
-  const loadError = semesters.error ?? assessments.error;
+  const loadError = semesters.error ?? assessments.error ?? offerings.error;
   if (loadError) {
-    return <p className="error-text">{loadError.message} {loadError.reason} {loadError.steps}</p>;
+    return <Notice notice={{ kind: 'error', problem: loadError }} onClose={() => undefined} />;
   }
   if (!semesters.data || !assessments.data) {
     return <p className="muted">Loading semesters and assessments…</p>;
