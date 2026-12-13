@@ -3,10 +3,18 @@ using Gcaimp.Api.Auth;
 using Gcaimp.Api.Data;
 using Gcaimp.Api.Models;
 using Gcaimp.Api.Services;
+using Gcaimp.Api.Rag.Clients;
+using Gcaimp.Api.Rag.Configuration;
+using Gcaimp.Api.Rag.Evaluation;
+using Gcaimp.Api.Rag.Ingestion;
+using Gcaimp.Api.Rag.VectorStore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
 var builder = WebApplication.CreateBuilder(args);
+
+DotEnvLoader.LoadFromDefaultLocations(builder.Environment.ContentRootPath);
+var ragOptions = RagOptions.FromEnvironment(builder.Configuration);
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? ["http://localhost:5173"];
@@ -28,6 +36,21 @@ builder.Services.AddSingleton<AuthService>();
 builder.Services.AddSingleton<NotificationService>();
 builder.Services.AddSingleton<OutcomeService>();
 builder.Services.AddHostedService<AuthSeedHostedService>();
+
+builder.Services.AddSingleton(ragOptions);
+builder.Services.AddHttpClient<IEmbeddingClient, OpenAiCompatibleEmbeddingClient>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(2);
+});
+builder.Services.AddHttpClient<ILlmClient, OpenAiCompatibleLlmClient>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(3);
+});
+builder.Services.AddSingleton<DocumentTextExtractor>();
+builder.Services.AddSingleton<TextChunker>();
+builder.Services.AddSingleton<IVectorIndexService, SqlServerVectorIndexService>();
+builder.Services.AddScoped<MaterialIngestionService>();
+builder.Services.AddScoped<CurriculumRagEvaluator>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>

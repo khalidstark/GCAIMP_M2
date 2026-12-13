@@ -15,5 +15,8 @@ frontend/dist/
 frontend/.env
 frontend/.env.local
 
-# Evidence files uploaded through the Innovation page (Component 4)
-backend/Gcaimp.Api/wwwroot/uploads/evidence/
+# RAG secrets, local vector-store artifacts, and uploaded course materials
+.env
+backend/**/.env
+tools/qdrant/
+backend/Gcaimp.Api/wwwroot/uploads/

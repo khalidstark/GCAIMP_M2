@@ -6,6 +6,7 @@ const TAB_ROLES: Record<string, readonly string[]> = {
   overview: ALL_ROLES,
   members: ALL_ROLES,
   curriculum: ALL_ROLES,
+  'curriculum-rag': ALL_ROLES,
   offerings: [ROLES.admin, ROLES.instructor, ROLES.ta],
   outcomes: [ROLES.instructor, ROLES.reviewer],
   innovation: ALL_ROLES,

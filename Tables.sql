@@ -546,3 +546,65 @@ CREATE TABLE User_Account (
     LastLoginAt        DATETIME NULL
 );
 GO
+
+CREATE TABLE Course_Material (
+    MaterialID           INT IDENTITY(1,1) PRIMARY KEY,
+    CourseCode           VARCHAR(20) NOT NULL REFERENCES Course(CourseCode) ON DELETE CASCADE,
+    SemesterID           INT NULL REFERENCES Semester(SemesterID),
+    UploadedByMemberID   INT NOT NULL REFERENCES Academic_Member(MemberID),
+    Category             VARCHAR(30) NOT NULL
+                         CHECK (Category IN ('Textbook', 'Slide', 'Assignment', 'Exam', 'PastExam')),
+    Title                VARCHAR(200) NOT NULL,
+    LectureNumber        INT NOT NULL DEFAULT 0 CHECK (LectureNumber >= 0),
+    FileName             VARCHAR(260) NOT NULL,
+    FilePath             VARCHAR(500) NOT NULL,
+    ContentType          VARCHAR(100) NOT NULL,
+    PageOrSlideCount     INT NOT NULL DEFAULT 0,
+    ExtractedOutlineJson NVARCHAR(MAX) NULL,
+    UploadedAt           DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO
+
+CREATE TABLE Material_Chunk (
+    ChunkID          INT IDENTITY(1,1) PRIMARY KEY,
+    MaterialID       INT NOT NULL REFERENCES Course_Material(MaterialID) ON DELETE CASCADE,
+    ChunkIndex       INT NOT NULL,
+    PageOrSlideNo    INT NULL,
+    SectionTitle     NVARCHAR(250) NULL,
+    TextContent      NVARCHAR(MAX) NOT NULL,
+    TokenEstimate    INT NOT NULL DEFAULT 0,
+    EmbeddingModel   VARCHAR(100) NOT NULL,
+    CreatedAt        DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO
+
+CREATE TABLE dbo.Vector_Index_Registry (
+    ModelIdentityHash CHAR(64) NOT NULL,
+    ModelName          NVARCHAR(512) NOT NULL,
+    Dimensions         INT NOT NULL CHECK (Dimensions BETWEEN 1 AND 3996),
+    VectorBaseType     VARCHAR(8) NOT NULL CHECK (VectorBaseType IN ('float32', 'float16')),
+    VectorTableName    SYSNAME NOT NULL UNIQUE,
+    VectorIndexName    SYSNAME NOT NULL UNIQUE,
+    CreatedAt          DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT PK_Vector_Index_Registry PRIMARY KEY (ModelIdentityHash, Dimensions),
+    CONSTRAINT CK_Vector_Index_Registry_DimensionBaseType CHECK
+        ((VectorBaseType = 'float32' AND Dimensions <= 1998) OR
+         (VectorBaseType = 'float16' AND Dimensions <= 3996))
+);
+GO
+
+CREATE TABLE Curriculum_Evaluation (
+    EvaluationID        INT IDENTITY(1,1) PRIMARY KEY,
+    CourseCode          VARCHAR(20) NOT NULL REFERENCES Course(CourseCode) ON DELETE CASCADE,
+    SemesterID          INT NULL REFERENCES Semester(SemesterID),
+    RequestedByMemberID INT NOT NULL REFERENCES Academic_Member(MemberID),
+    EvaluationType      VARCHAR(40) NOT NULL
+                        CHECK (EvaluationType IN ('SlidesAndOrdering', 'ExamReadiness', 'FullCourse')),
+    Status              VARCHAR(30) NOT NULL DEFAULT 'Completed'
+                        CHECK (Status IN ('Pending', 'Completed', 'Failed')),
+    OverallScore        DECIMAL(5,2) NULL,
+    Summary             NVARCHAR(MAX) NULL,
+    FindingsJson        NVARCHAR(MAX) NULL,
+    CreatedAt           DATETIME NOT NULL DEFAULT GETDATE()
+);
+GO

@@ -31,6 +31,14 @@ const COPY: Record<BannerTab, { title: string; lines: string[] }> = {
       'Ideas become courses here.',
     ],
   },
+  'curriculum-rag': {
+    title: 'AI Evaluation',
+    lines: [
+      'Course materials, ready to search.',
+      'Organize and evaluate learning resources.',
+      'Grounded evidence for better curriculum.',
+    ],
+  },
   offerings: {
     title: 'Offerings',
     lines: [
@@ -88,6 +96,7 @@ function dayOfYear() {
 function Motif({ tab }: { tab: BannerTab }) {
   switch (tab) {
     case 'curriculum':
+    case 'curriculum-rag':
       return <CurriculumNetwork className="mini" />;
     case 'overview':
       return (

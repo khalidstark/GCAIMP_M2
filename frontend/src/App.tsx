@@ -10,6 +10,7 @@ import { AccreditationPage } from './pages/AccreditationPage';
 import { DashboardsPage } from './pages/DashboardsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { CurriculumPage } from './pages/CurriculumPage';
+import { CurriculumRagPage } from './pages/CurriculumRagPage';
 import { InnovationPage } from './pages/InnovationPage';
 import { MembersPage } from './pages/MembersPage';
 import { OfferingsPage } from './pages/OfferingsPage';
@@ -23,7 +24,7 @@ import './component3.css';
 import './general.css';
 import './experience.css';
 
-export type TabKey = 'overview' | 'members' | 'curriculum' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
+export type TabKey = 'overview' | 'members' | 'curriculum' | 'curriculum-rag' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
 interface Tab {
   key: TabKey;
@@ -35,6 +36,7 @@ const TABS: Tab[] = [
   { key: 'overview', label: 'Overview', icon: 'grid' },
   { key: 'members', label: 'Members', icon: 'users' },
   { key: 'curriculum', label: 'Curriculum', icon: 'book' },
+  { key: 'curriculum-rag', label: 'AI Evaluation', icon: 'book' },
   { key: 'offerings', label: 'Offerings', icon: 'calendar' },
   { key: 'innovation', label: 'Innovation', icon: 'bulb' },
 ];
@@ -51,6 +53,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [welcome, setWelcome] = useState<string | null>(null);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const endWelcome = useCallback(() => setWelcome(null), []);
 
   /** Switches tab. A view name also opens that sub-tab of the Curriculum page. */
@@ -107,6 +110,9 @@ export default function App() {
   if (visibleTabs.includes('accreditation')) tabs.push({ key: 'accreditation', label: 'Accreditation', icon: 'shield' });
 
   const activeIndex = Math.max(0, tabs.findIndex((t) => t.key === activeTab));
+  const avatarUrl = session?.profilePictureUrl && session.profilePictureUrl !== failedAvatarUrl
+    ? session.profilePictureUrl
+    : null;
 
   if (authLoading) {
     return <main className="general-auth-page"><p role="status">Checking your session…</p></main>;
@@ -178,7 +184,17 @@ export default function App() {
               <Icon name="bell" />
               {unreadCount > 0 && <span className="bell-dot" />}
             </button>
-            <span className="avatar">{initials(session.fullName)}</span>
+            <span className="avatar">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={`${session.fullName} profile`}
+                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                />
+              ) : (
+                initials(session.fullName)
+              )}
+            </span>
             <div>
               <strong>{session.fullName}</strong>
               <span>{session.roles[0]}</span>
@@ -192,6 +208,7 @@ export default function App() {
           {activeTab === 'overview' && <OverviewPage shortcuts={tabs} onNavigate={(tab) => navigate(tab)} />}
           {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
           {activeTab === 'curriculum' && <CurriculumPage session={session} initialView={curriculumView} />}
+          {activeTab === 'curriculum-rag' && <CurriculumRagPage />}
           {activeTab === 'offerings' && session && <OfferingsPage session={session} />}
           {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
           {activeTab === 'innovation' && <InnovationPage session={session} />}
