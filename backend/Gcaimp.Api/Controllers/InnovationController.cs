@@ -242,12 +242,14 @@ public sealed partial class InnovationController(
         }
 
         var isFacultyDean = User.IsInRole(AppRoles.Dean) && access.DeanId == memberId;
-        if (!access.IsOnTeam && !isFacultyDean)
+        var isEscalatedManagement = User.IsInRole(AppRoles.UniversityManagement)
+            && string.Equals(access.Status, "Escalated", StringComparison.OrdinalIgnoreCase);
+        if (!access.IsOnTeam && !isFacultyDean && !isEscalatedManagement)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse(
                 "Access denied.",
-                "Only the initiative's team and the dean of its faculty can open it.",
-                "Open one of the initiatives listed under My initiatives."));
+                "Only the initiative's team, the dean of its faculty, or University Management (when escalated) can open it.",
+                "Open one of the initiatives listed in your queue."));
         }
 
         var header = await sqlExecutor.QueryAsync(
@@ -850,7 +852,7 @@ public sealed partial class InnovationController(
         const string failure = "Session not scheduled.";
 
         var mode = request.Mode.Trim();
-        var online = mode == "Online";
+        var online = string.Equals(mode, "Online", StringComparison.OrdinalIgnoreCase);
 
         // The meeting link is shown to registered members as a clickable link, so only web links are kept.
         var meetingLink = string.IsNullOrWhiteSpace(request.MeetingLink) ? null : request.MeetingLink.Trim();
@@ -912,6 +914,7 @@ public sealed partial class InnovationController(
     // GET /api/dashboards/tool-adoption.
     // ---------------------------------------------------------------------------------------------
 
+    [Authorize(Roles = $"{AppRoles.UniversityManagement},{AppRoles.Dean},{AppRoles.SystemAdmin}")]
     [HttpGet("stats-by-type")]
     public async Task<IActionResult> GetStatsByType(CancellationToken cancellationToken)
     {
@@ -938,17 +941,18 @@ public sealed partial class InnovationController(
     private static partial Regex NewSessionIdPattern();
 
     /// <summary>Who an initiative belongs to, as far as access checks need to know.</summary>
-    private sealed record InitiativeAccess(int? DeanId, bool IsOnTeam);
+    private sealed record InitiativeAccess(int? DeanId, bool IsOnTeam, string Status);
 
     /// <summary>
-    /// Loads the dean of the initiative's faculty and whether the member is on the initiative's team
-    /// (its submitter or an assigned member). Null when the initiative does not exist.
+    /// Loads the dean of the initiative's faculty, whether the member is on the initiative's team,
+    /// and the initiative status. Null when the initiative does not exist.
     /// </summary>
     private async Task<InitiativeAccess?> LoadAccessAsync(int initiativeId, int memberId, CancellationToken cancellationToken)
     {
         var rows = await sqlExecutor.QueryAsync(
             """
             SELECT f.DeanID,
+                   i.Status,
                    CASE WHEN i.SubmitterID = @MemberID
                           OR EXISTS (SELECT 1 FROM dbo.Initiative_Member im
                                      WHERE im.InitiativeID = i.InitiativeID AND im.MemberID = @MemberID)
@@ -971,7 +975,8 @@ public sealed partial class InnovationController(
         var row = rows[0];
         return new InitiativeAccess(
             row["DeanID"] is null ? null : Convert.ToInt32(row["DeanID"]),
-            Convert.ToInt32(row["IsOnTeam"]) == 1);
+            Convert.ToInt32(row["IsOnTeam"]) == 1,
+            Convert.ToString(row["Status"]) ?? string.Empty);
     }
 
     /// <summary>

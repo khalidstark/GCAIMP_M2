@@ -72,7 +72,7 @@ export function TrainingView({ initialToolId }: Props) {
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {tools.error && <Notice notice={{ kind: 'error', problem: tools.error }} onClose={() => undefined} />}
+      {tools.error && <Notice notice={{ kind: 'error', problem: tools.error }} />}
 
       <section className="panel">
         <div className="panel-header">
@@ -93,7 +93,7 @@ export function TrainingView({ initialToolId }: Props) {
         </div>
 
         {tools.data && tools.data.length === 0 && <p className="empty">No tools have been added yet.</p>}
-        {sessions.error && <Notice notice={{ kind: 'error', problem: sessions.error }} onClose={() => undefined} />}
+        {sessions.error && <Notice notice={{ kind: 'error', problem: sessions.error }} />}
         {sessions.loading && !sessions.data && <p className="muted">Loading sessions…</p>}
         {sessions.data && sessions.data.length === 0 && (
           <p className="empty">No upcoming sessions for {tool?.Name ?? 'this tool'}. Choose another tool, or check again later.</p>
@@ -148,7 +148,7 @@ export function TrainingView({ initialToolId }: Props) {
           <span className="row-count">{mine.data?.length ?? 0} sessions</span>
         </div>
 
-        {mine.error && <Notice notice={{ kind: 'error', problem: mine.error }} onClose={() => undefined} />}
+        {mine.error && <Notice notice={{ kind: 'error', problem: mine.error }} />}
         {mine.data && mine.data.length === 0 && <p className="empty">You have not registered for any training yet.</p>}
 
         {mine.data && mine.data.length > 0 && (

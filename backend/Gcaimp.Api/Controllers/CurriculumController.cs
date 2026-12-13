@@ -33,14 +33,31 @@ public sealed class CurriculumController(
         [FromBody] AddProgramRequest request,
         CancellationToken cancellationToken)
     {
+        var name = request.Name.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Program not added.",
+                "Program name is required.",
+                "Enter a non-empty program name and try again."));
+        }
+
+        if (request.TotalCreditHours is <= 0)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Program not added.",
+                "Total credit hours must be greater than zero.",
+                "Enter a positive number of credit hours or leave it blank."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AddProgram",
             [
-                new SqlParameter("@Name", request.Name),
-                new SqlParameter("@DegreeLevel", (object?)request.DegreeLevel ?? DBNull.Value),
+                new SqlParameter("@Name", name),
+                new SqlParameter("@DegreeLevel", ToDbNull(request.DegreeLevel)),
                 new SqlParameter("@TotalCreditHours", (object?)request.TotalCreditHours ?? DBNull.Value),
-                new SqlParameter("@StandardDuration", (object?)request.StandardDuration ?? DBNull.Value),
-                new SqlParameter("@Description", (object?)request.Description ?? DBNull.Value),
+                new SqlParameter("@StandardDuration", ToDbNull(request.StandardDuration)),
+                new SqlParameter("@Description", ToDbNull(request.Description)),
                 new SqlParameter("@FacultyID", request.FacultyID)
             ],
             CommandType.StoredProcedure,
@@ -54,7 +71,7 @@ public sealed class CurriculumController(
                 "Verify the faculty and program details, then try again."));
         }
 
-        return Created(string.Empty, new { request.Name, request.FacultyID });
+        return Created(string.Empty, new { Name = name, request.FacultyID });
     }
 
     [Authorize(Roles = AppRoles.CurriculumReviewer)]
@@ -105,19 +122,59 @@ public sealed class CurriculumController(
         [FromBody] AddCourseRequest request,
         CancellationToken cancellationToken)
     {
+        var courseCode = request.CourseCode.Trim();
+        var title = request.Title.Trim();
+        if (string.IsNullOrEmpty(courseCode) || string.IsNullOrEmpty(title))
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Course not added.",
+                "Course code and title are required.",
+                "Enter a valid course code and title, then try again."));
+        }
+
+        if (request.CreditHours <= 0)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Course not added.",
+                "Credit hours must be greater than zero.",
+                "Enter a positive number of credit hours and try again."));
+        }
+
+        var normalizedType = request.CourseType.Trim();
+        var canonicalType = string.Equals(normalizedType, "Core", StringComparison.OrdinalIgnoreCase)
+            ? "Core"
+            : string.Equals(normalizedType, "Elective", StringComparison.OrdinalIgnoreCase)
+                ? "Elective"
+                : null;
+        if (canonicalType is null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Course not added.",
+                "Course type must be 'Core' or 'Elective'.",
+                "Select Core or Elective as the course type and try again."));
+        }
+
+        if (canonicalType == "Core" && request.DefaultStudySemester is <= 0)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Course not added.",
+                "Default study semester must be greater than zero.",
+                "Enter a positive default study semester or leave it blank."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AddCourse",
             [
-                new SqlParameter("@CourseCode", request.CourseCode),
-                new SqlParameter("@Title", request.Title),
-                new SqlParameter("@Description", (object?)request.Description ?? DBNull.Value),
+                new SqlParameter("@CourseCode", courseCode),
+                new SqlParameter("@Title", title),
+                new SqlParameter("@Description", ToDbNull(request.Description)),
                 new SqlParameter("@CreditHours", request.CreditHours),
-                new SqlParameter("@Level", (object?)request.Level ?? DBNull.Value),
-                new SqlParameter("@CourseType", request.CourseType),
+                new SqlParameter("@Level", ToDbNull(request.Level)),
+                new SqlParameter("@CourseType", canonicalType),
                 new SqlParameter("@DefaultStudySemester", (object?)request.DefaultStudySemester ?? DBNull.Value),
-                new SqlParameter("@RequiredForProgram", (object?)request.RequiredForProgram ?? DBNull.Value),
-                new SqlParameter("@ElectivePool", (object?)request.ElectivePool ?? DBNull.Value),
-                new SqlParameter("@MinSelectionRule", (object?)request.MinSelectionRule ?? DBNull.Value)
+                new SqlParameter("@RequiredForProgram", ToDbNull(request.RequiredForProgram)),
+                new SqlParameter("@ElectivePool", ToDbNull(request.ElectivePool)),
+                new SqlParameter("@MinSelectionRule", ToDbNull(request.MinSelectionRule))
             ],
             CommandType.StoredProcedure,
             cancellationToken);
@@ -130,7 +187,7 @@ public sealed class CurriculumController(
                 "Use a unique course code and choose Core or Elective with valid details."));
         }
 
-        return Created(string.Empty, new { request.CourseCode, request.Title });
+        return Created(string.Empty, new { CourseCode = courseCode, Title = title });
     }
 
     [Authorize(Roles = $"{AppRoles.AcademicInstructor},{AppRoles.CurriculumReviewer}")]
@@ -177,6 +234,11 @@ public sealed class CurriculumController(
     [HttpGet("assessments")]
     public async Task<IActionResult> GetAssessments(CancellationToken cancellationToken)
     {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
         var rows = await sqlExecutor.QueryAsync(
             """
             SELECT oa.AssessmentID,
@@ -188,9 +250,15 @@ public sealed class CurriculumController(
                    oa.TargetMet,
                    s.Name + ' ' + s.AcademicYear AS Semester
             FROM dbo.Outcome_Assessment oa
+            JOIN dbo.Course_Offering co
+              ON co.CourseCode = oa.CourseCode
+             AND co.SemesterID = oa.SemesterID
+             AND co.SectionID = oa.SectionID
             JOIN dbo.Semester s ON s.SemesterID = oa.SemesterID
+            WHERE co.InstructorID = @MemberID
             ORDER BY oa.AssessmentID DESC
             """,
+            [new SqlParameter("@MemberID", memberId)],
             cancellationToken: cancellationToken);
         return Ok(rows);
     }

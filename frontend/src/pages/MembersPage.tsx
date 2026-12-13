@@ -51,6 +51,9 @@ function ProfileSection({
 }) {
   const [notice, setNotice] = useState<NoticeState>(null);
   const [uploading, setUploading] = useState(false);
+  const [failedImgUrl, setFailedImgUrl] = useState<string | null>(null);
+  const rawAvatarUrl = session.profilePictureUrl ?? profile?.profilePictureUrl ?? null;
+  const avatarUrl = rawAvatarUrl && rawAvatarUrl !== failedImgUrl ? rawAvatarUrl : null;
 
   async function uploadPicture(file: File | undefined) {
     if (!file) return;
@@ -102,8 +105,8 @@ function ProfileSection({
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <div className="general-profile">
         <div className="general-profile-picture">
-          {session.profilePictureUrl || profile?.profilePictureUrl ? (
-            <img src={session.profilePictureUrl ?? profile?.profilePictureUrl ?? undefined} alt={`${session.fullName} profile`} />
+          {avatarUrl ? (
+            <img src={avatarUrl} alt={`${session.fullName} profile`} onError={() => setFailedImgUrl(avatarUrl)} />
           ) : (
             <span aria-hidden="true">{session.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
           )}
@@ -328,46 +331,49 @@ function MemberDetails({
           </form>
         )}
 
-        {!hasTa && (
-          <form
-            className="general-inline-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!supervisorID) {
-                setNotice({
-                  kind: 'error',
-                  problem: {
-                    message: 'Teaching Assistant role not assigned.',
-                    reason: 'An Academic Instructor supervisor is required.',
-                    steps: 'Choose an instructor other than this member.',
-                  },
-                });
-                return;
-              }
-              void runAction(() => component5Api.assignTa(member.memberId, {
-                assistantLevel: assistantLevel.trim() || null,
-                supervisorID: Number(supervisorID),
-              }));
-            }}
-          >
-            <h4>Register as Teaching Assistant</h4>
-            <label>
-              Assistant level <span className="muted">(optional)</span>
-              <input value={assistantLevel} onChange={(event) => setAssistantLevel(event.target.value)} />
-            </label>
-            <label>
-              Instructor supervisor
-              <select required value={supervisorID} onChange={(event) => setSupervisorID(event.target.value)}>
-                <option value="">Choose an instructor…</option>
-                {instructors.filter((instructor) => instructor.MemberID !== member.memberId).map((instructor) => (
-                  <option key={instructor.MemberID} value={instructor.MemberID}>{instructor.FullName}</option>
-                ))}
-              </select>
-            </label>
-            <button className="btn btn-secondary" type="submit" disabled={busy || instructors.length === 0}>Assign TA role</button>
-            {instructors.length === 0 && <p className="muted">Add an Academic Instructor before assigning a TA supervisor.</p>}
-          </form>
-        )}
+        {!hasTa && (() => {
+          const eligibleSupervisors = instructors.filter((instructor) => instructor.MemberID !== member.memberId);
+          return (
+            <form
+              className="general-inline-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!supervisorID) {
+                  setNotice({
+                    kind: 'error',
+                    problem: {
+                      message: 'Teaching Assistant role not assigned.',
+                      reason: 'An Academic Instructor supervisor is required.',
+                      steps: 'Choose an instructor other than this member.',
+                    },
+                  });
+                  return;
+                }
+                void runAction(() => component5Api.assignTa(member.memberId, {
+                  assistantLevel: assistantLevel.trim() || null,
+                  supervisorID: Number(supervisorID),
+                }));
+              }}
+            >
+              <h4>Register as Teaching Assistant</h4>
+              <label>
+                Assistant level <span className="muted">(optional)</span>
+                <input value={assistantLevel} onChange={(event) => setAssistantLevel(event.target.value)} />
+              </label>
+              <label>
+                Instructor supervisor
+                <select required value={supervisorID} onChange={(event) => setSupervisorID(event.target.value)}>
+                  <option value="">Choose an instructor…</option>
+                  {eligibleSupervisors.map((instructor) => (
+                    <option key={instructor.MemberID} value={instructor.MemberID}>{instructor.FullName}</option>
+                  ))}
+                </select>
+              </label>
+              <button className="btn btn-secondary" type="submit" disabled={busy || eligibleSupervisors.length === 0}>Assign TA role</button>
+              {eligibleSupervisors.length === 0 && <p className="muted">Add another Academic Instructor before assigning a TA supervisor.</p>}
+            </form>
+          );
+        })()}
       </div>
     </div>
   );
@@ -392,6 +398,10 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
     members.reload();
     instructors.reload();
     selectedMember.reload();
+    if (selectedId === session.memberId) {
+      profile.reload();
+      void component5Api.me().then(onSessionChange).catch(() => undefined);
+    }
   }
 
   const loadErrors: ApiProblem[] = [

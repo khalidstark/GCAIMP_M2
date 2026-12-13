@@ -26,7 +26,7 @@ export function InitiativeApprovalsView() {
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {list.error && <Notice notice={{ kind: 'error', problem: list.error }} onClose={() => undefined} />}
+      {list.error && <Notice notice={{ kind: 'error', problem: list.error }} />}
 
       <section className="panel">
         <div className="panel-header">

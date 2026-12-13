@@ -8,6 +8,11 @@ import { OfferingsPage } from './OfferingsPage';
 const mocks = vi.hoisted(() => ({
   getSemesters: vi.fn(),
   faculties: vi.fn(),
+  getOfferingCourses: vi.fn(),
+  getOfferingInstructors: vi.fn(),
+  getOfferingTeachingAssistants: vi.fn(),
+  listOfferings: vi.fn(),
+  assignTeachingAssistant: vi.fn(),
   getMyInstructorOfferings: vi.fn(),
   getMyTeachingAssistantOfferings: vi.fn(),
 }));
@@ -26,9 +31,11 @@ vi.mock('../api/component5', async (importOriginal) => {
 vi.mock('../api/gcaimp', () => ({
   gcaimpApi: {
     getSemesters: mocks.getSemesters,
-    getOfferingCourses: vi.fn(),
-    getOfferingInstructors: vi.fn(),
-    getOfferingTeachingAssistants: vi.fn(),
+    getOfferingCourses: mocks.getOfferingCourses,
+    getOfferingInstructors: mocks.getOfferingInstructors,
+    getOfferingTeachingAssistants: mocks.getOfferingTeachingAssistants,
+    listOfferings: mocks.listOfferings,
+    assignTeachingAssistant: mocks.assignTeachingAssistant,
     getMyInstructorOfferings: mocks.getMyInstructorOfferings,
     getMyTeachingAssistantOfferings: mocks.getMyTeachingAssistantOfferings,
   },
@@ -85,5 +92,32 @@ describe('OfferingsPage', () => {
     const taSection = taHeading.closest('section')!;
     expect(await within(taSection).findByText('Your TA assignment list returned forbidden.')).toBeInTheDocument();
     expect(within(taSection).getByText('Ask a System Admin to verify your TA role.')).toBeInTheDocument();
+  });
+
+  it('lets System Admins pick an existing offering when assigning a Teaching Assistant', async () => {
+    mocks.getOfferingCourses.mockResolvedValue([{ CourseCode: 'CSEN301', Title: 'DSA' }]);
+    mocks.getOfferingInstructors.mockResolvedValue([{ MemberID: 10, FullName: 'Dr. Omar' }]);
+    mocks.getOfferingTeachingAssistants.mockResolvedValue([{ MemberID: 21, FullName: 'TA Sara' }]);
+    mocks.listOfferings.mockResolvedValue([
+      { CourseCode: 'CSEN301', CourseTitle: 'DSA', SemesterID: 2, Semester: 'Spring 2025-2026', SectionID: 'S1', InstructorName: 'Dr. Omar' },
+    ]);
+    mocks.assignTeachingAssistant.mockResolvedValue({ message: 'TA assigned.' });
+
+    const user = userEvent.setup();
+    render(<OfferingsPage session={{ ...DUAL_SESSION, roles: [ROLES.admin] }} />);
+
+    const assignHeading = await screen.findByRole('heading', { name: 'Assign Teaching Assistant' });
+    const assignForm = assignHeading.closest('form')!;
+    await user.selectOptions(within(assignForm).getByLabelText('Semester'), '2');
+    await user.selectOptions(within(assignForm).getByLabelText('Course offering'), 'CSEN301|S1');
+    await user.selectOptions(within(assignForm).getByLabelText('Teaching Assistant'), '21');
+    await user.click(within(assignForm).getByRole('button', { name: 'Assign Teaching Assistant' }));
+
+    expect(mocks.assignTeachingAssistant).toHaveBeenCalledWith({
+      courseCode: 'CSEN301',
+      semesterID: 2,
+      sectionID: 'S1',
+      taid: 21,
+    });
   });
 });

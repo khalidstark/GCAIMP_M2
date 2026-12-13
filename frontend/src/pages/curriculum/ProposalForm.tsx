@@ -92,7 +92,7 @@ export function ProposalForm({ className = '', onNotice, onCancel, onDone }: Pro
   }
 
   if (loadError) {
-    return <Notice notice={{ kind: 'error', problem: loadError }} onClose={() => undefined} />;
+    return <Notice notice={{ kind: 'error', problem: loadError }} />;
   }
   if (!ready) {
     return <p className="muted">Loading the course, program and version lists…</p>;

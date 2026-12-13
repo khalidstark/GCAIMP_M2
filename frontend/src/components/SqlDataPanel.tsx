@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { problemOf, type ApiProblem } from '../api/component5';
 import type { SqlRow } from '../types/gcaimp';
 import { Icon } from './Icon';
+import { Notice } from './Notice';
 
 interface SqlDataPanelProps {
   title: string;
@@ -12,7 +14,7 @@ interface SqlDataPanelProps {
 interface PanelState {
   loader: () => Promise<SqlRow[]>;
   rows: SqlRow[];
-  error: string | null;
+  error: ApiProblem | null;
   done: boolean;
 }
 
@@ -62,7 +64,7 @@ export function SqlDataPanel({ title, loader }: SqlDataPanelProps) {
       })
       .catch((err: unknown) => {
         if (active) {
-          setState({ loader, rows: [], error: err instanceof Error ? err.message : 'Failed to load data', done: true });
+          setState({ loader, rows: [], error: problemOf(err), done: true });
         }
       });
     return () => {
@@ -116,15 +118,7 @@ export function SqlDataPanel({ title, loader }: SqlDataPanelProps) {
         </div>
       )}
 
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <div>
-            <span className="notice-label">We could not load {title.toLowerCase()} right now.</span>
-            <p><strong>Why:</strong> {error}</p>
-            <p><strong>How to fix:</strong> Check that the API is running, then refresh the page.</p>
-          </div>
-        </div>
-      )}
+      {error && <Notice notice={{ kind: 'error', problem: error }} />}
 
       {!loading && !error && rows.length === 0 && <p className="empty">Nothing here yet.</p>}
       {!loading && !error && rows.length > 0 && shown.length === 0 && <p className="empty">No entry matches “{query}”.</p>}

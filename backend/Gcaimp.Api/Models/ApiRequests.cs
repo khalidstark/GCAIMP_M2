@@ -50,28 +50,28 @@ public sealed record AssignTeachingAssistantRoleRequest(
     [Required] int SupervisorID);
 
 public sealed record AddProgramRequest(
-    string Name,
-    string? DegreeLevel,
-    int? TotalCreditHours,
-    string? StandardDuration,
-    string? Description,
-    int FacultyID);
+    [Required, MaxLength(150)] string Name,
+    [MaxLength(50)] string? DegreeLevel,
+    [Range(1, int.MaxValue)] int? TotalCreditHours,
+    [MaxLength(50)] string? StandardDuration,
+    [MaxLength(1000)] string? Description,
+    [Range(1, int.MaxValue)] int FacultyID);
 
 public sealed record AddCourseRequest(
-    string CourseCode,
-    string Title,
-    string? Description,
-    int CreditHours,
-    string? Level,
-    string CourseType,
-    int? DefaultStudySemester,
-    string? RequiredForProgram,
-    string? ElectivePool,
-    string? MinSelectionRule);
+    [Required, MaxLength(20)] string CourseCode,
+    [Required, MaxLength(150)] string Title,
+    [MaxLength(1000)] string? Description,
+    [Range(1, int.MaxValue)] int CreditHours,
+    [MaxLength(50)] string? Level,
+    [Required, MaxLength(20)] string CourseType,
+    [Range(1, int.MaxValue)] int? DefaultStudySemester,
+    [MaxLength(150)] string? RequiredForProgram,
+    [MaxLength(100)] string? ElectivePool,
+    [MaxLength(300)] string? MinSelectionRule);
 
 public sealed record AddSemesterRequest(
-    string Name,
-    string AcademicYear,
+    [Required, MaxLength(50)] string Name,
+    [Required, MaxLength(50)] string AcademicYear,
     DateOnly StartDate,
     DateOnly EndDate);
 

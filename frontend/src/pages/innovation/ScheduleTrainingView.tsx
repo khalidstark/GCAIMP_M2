@@ -111,7 +111,7 @@ export function ScheduleTrainingView({ onOpenTraining }: Props) {
           </button>
         </div>
       )}
-      {tools.error && <Notice notice={{ kind: 'error', problem: tools.error }} onClose={() => undefined} />}
+      {tools.error && <Notice notice={{ kind: 'error', problem: tools.error }} />}
 
       <section className="panel">
         <form className="form-grid" onSubmit={submit} aria-label="Schedule training session">

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { component4Api } from '../../api/component4';
 import { problemOf } from '../../api/component5';
 import { Notice, type NoticeState } from '../../components/Notice';
@@ -12,6 +12,10 @@ import { MilestoneForm } from './MilestoneForm';
 
 interface Props {
   initiativeId: number;
+  /** Bumped by a parent after recording a decision, so the detail reloads cleanly. */
+  revision?: number;
+  /** Optional decision panel rendered alongside read-only details (e.g. EscalationsView). */
+  actions?: () => ReactNode;
   /** Called after anything changes, so the list can refresh its "% done" and status. */
   onChanged?: () => void;
 }
@@ -21,8 +25,8 @@ interface Props {
  * evidence list, and the approval panel (spec: Initiatives b, c, d and e). Team instructors also
  * get "Mark complete", "Add milestone", "Add evidence" and "Request dean approval".
  */
-export function InitiativeDetail({ initiativeId, onChanged }: Props) {
-  const detail = useLoad(() => component4Api.initiative(initiativeId), [initiativeId]);
+export function InitiativeDetail({ initiativeId, revision = 0, actions, onChanged }: Props) {
+  const detail = useLoad(() => component4Api.initiative(initiativeId), [initiativeId, revision]);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [completing, setCompleting] = useState<number | null>(null);
 
@@ -45,7 +49,7 @@ export function InitiativeDetail({ initiativeId, onChanged }: Props) {
   }
 
   if (detail.error) {
-    return <Notice notice={{ kind: 'error', problem: detail.error }} onClose={() => undefined} />;
+    return <Notice notice={{ kind: 'error', problem: detail.error }} />;
   }
   if (!detail.data) {
     return <p className="muted">Loading the initiative…</p>;
@@ -194,6 +198,8 @@ export function InitiativeDetail({ initiativeId, onChanged }: Props) {
         {canEdit && (
           <EvidenceForm initiativeId={initiativeId} milestones={milestones} onNotice={setNotice} onUploaded={changed} />
         )}
+
+        {actions && <div className="cur-detail-decision">{actions()}</div>}
       </div>
     </div>
   );

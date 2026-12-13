@@ -26,6 +26,7 @@ public sealed class CurriculumRagController(
     ISqlExecutor sqlExecutor,
     ILogger<CurriculumRagController> logger) : ControllerBase
 {
+    [Authorize(Roles = $"{AppRoles.AcademicInstructor},{AppRoles.CurriculumReviewer},{AppRoles.Dean},{AppRoles.SystemAdmin}")]
     [HttpGet("{courseCode}/materials")]
     public async Task<IActionResult> ListMaterials(string courseCode, CancellationToken cancellationToken)
     {
@@ -136,6 +137,51 @@ public sealed class CurriculumRagController(
     [HttpDelete("materials/{materialId:int}")]
     public async Task<IActionResult> DeleteMaterial(int materialId, CancellationToken cancellationToken)
     {
+        if (!User.IsInRole(AppRoles.SystemAdmin) && !User.IsInRole(AppRoles.CurriculumReviewer))
+        {
+            if (!TryGetCurrentMemberId(out var memberId))
+            {
+                return Unauthorized();
+            }
+
+            var ownerRows = await sqlExecutor.QueryAsync(
+                """
+                SELECT m.UploadedByMemberID,
+                       CASE WHEN EXISTS (
+                           SELECT 1
+                           FROM dbo.Course_Offering co
+                           WHERE co.CourseCode = m.CourseCode
+                             AND co.InstructorID = @MemberID
+                       ) THEN 1 ELSE 0 END AS TeachesCourse
+                FROM dbo.Course_Material m
+                WHERE m.MaterialID = @MaterialID
+                """,
+                [
+                    new SqlParameter("@MaterialID", materialId),
+                    new SqlParameter("@MemberID", memberId)
+                ],
+                CommandType.Text,
+                cancellationToken);
+
+            if (ownerRows.Count == 0)
+            {
+                return NotFound(new ApiErrorResponse(
+                    "Material not found.",
+                    $"No Course_Material record exists with ID {materialId}.",
+                    "Refresh the materials list and try again."));
+            }
+
+            var uploadedBy = Convert.ToInt32(ownerRows[0]["UploadedByMemberID"]);
+            var teachesCourse = Convert.ToInt32(ownerRows[0]["TeachesCourse"]) == 1;
+            if (uploadedBy != memberId && !teachesCourse)
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse(
+                    "Deletion denied.",
+                    "You can only delete materials you uploaded or materials for courses you teach.",
+                    "Select a material from one of your own courses and try again."));
+            }
+        }
+
         var deleted = await ingestionService.DeleteMaterialAsync(materialId, cancellationToken);
         if (!deleted)
         {
@@ -222,6 +268,7 @@ public sealed class CurriculumRagController(
             "The evaluation could not be completed.",
             "Check the server logs for details and try again."));
 
+    [Authorize(Roles = $"{AppRoles.AcademicInstructor},{AppRoles.CurriculumReviewer},{AppRoles.Dean},{AppRoles.SystemAdmin}")]
     [HttpGet("{courseCode}/evaluations")]
     public async Task<IActionResult> ListEvaluations(string courseCode, CancellationToken cancellationToken)
     {

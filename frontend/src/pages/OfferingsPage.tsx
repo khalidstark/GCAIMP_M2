@@ -21,10 +21,11 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
   const [taSemester, setTaSemester] = useState('');
 
   const semesters = useLoad(gcaimpApi.getSemesters, []);
-  const faculties = useLoad(() => component5Api.faculties(), []);
+  const faculties = useLoad(() => component5Api.faculties(), [], isAdmin);
   const courses = useLoad(gcaimpApi.getOfferingCourses, [], isAdmin);
   const instructors = useLoad(gcaimpApi.getOfferingInstructors, [], isAdmin);
   const teachingAssistants = useLoad(gcaimpApi.getOfferingTeachingAssistants, [], isAdmin);
+  const existingOfferings = useLoad(() => gcaimpApi.listOfferings(), [], isAdmin);
   const instructorOfferings = useLoad(
     () => gcaimpApi.getMyInstructorOfferings(Number(selectedSemester)),
     [selectedSemester],
@@ -43,12 +44,13 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
 
   const lookupError: ApiProblem | null =
     semesters.error
-    ?? faculties.error
-    ?? (isAdmin ? (courses.error ?? instructors.error ?? teachingAssistants.error) : null);
+    ?? (isAdmin
+      ? (faculties.error ?? courses.error ?? instructors.error ?? teachingAssistants.error ?? existingOfferings.error)
+      : null);
 
   return (
     <div className="page-stack">
-      {lookupError && <Notice notice={{ kind: 'error', problem: lookupError }} onClose={() => undefined} />}
+      {lookupError && <Notice notice={{ kind: 'error', problem: lookupError }} />}
       <Notice notice={notice} onClose={() => setNotice(null)} />
 
       {isInstructor && (
@@ -93,7 +95,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
                 </table>
               )}
               {instructorOfferings.error && (
-                <Notice notice={{ kind: 'error', problem: instructorOfferings.error }} onClose={() => undefined} />
+                <Notice notice={{ kind: 'error', problem: instructorOfferings.error }} />
               )}
               {!instructorOfferings.loading && !instructorOfferings.error && (instructorOfferings.data?.length ?? 0) === 0 && (
                 <p>No offerings found for this semester.</p>
@@ -142,7 +144,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
               </table>
             )}
             {taOfferings.error && (
-              <Notice notice={{ kind: 'error', problem: taOfferings.error }} onClose={() => undefined} />
+              <Notice notice={{ kind: 'error', problem: taOfferings.error }} />
             )}
             {!taOfferings.loading && !taOfferings.error && (taOfferings.data?.length ?? 0) === 0 && (
               <p>No supported offerings found.</p>
@@ -164,7 +166,9 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
             courses={courses.data ?? []}
             instructors={instructors.data ?? []}
             teachingAssistants={teachingAssistants.data ?? []}
+            existingOfferings={existingOfferings.data ?? []}
             onSemesterCreated={semesters.reload}
+            onOfferingCreated={existingOfferings.reload}
             onSuccess={(text) => setNotice({ kind: 'success', text })}
             onError={(error) => setNotice(failure(error))}
           />
@@ -280,7 +284,9 @@ function OfferingForms({
   courses,
   instructors,
   teachingAssistants,
+  existingOfferings,
   onSemesterCreated,
+  onOfferingCreated,
   onSuccess,
   onError,
 }: {
@@ -288,7 +294,9 @@ function OfferingForms({
   courses: Record<string, unknown>[];
   instructors: Record<string, unknown>[];
   teachingAssistants: Record<string, unknown>[];
+  existingOfferings: Record<string, unknown>[];
   onSemesterCreated: () => void;
+  onOfferingCreated: () => void;
   onSuccess: (text: string) => void;
   onError: (error: unknown) => void;
 }) {
@@ -296,6 +304,13 @@ function OfferingForms({
   const [offering, setOffering] = useState({ courseCode: '', semesterID: '', sectionID: '', deliveryMode: 'In-Person', enrolledCount: '', instructorID: '' });
   const [assignment, setAssignment] = useState({ courseCode: '', semesterID: '', sectionID: '', taid: '' });
   const [submitting, setSubmitting] = useState(false);
+
+  const offeringsForTaSemester = assignment.semesterID
+    ? existingOfferings.filter((o) => String(o.SemesterID) === assignment.semesterID)
+    : existingOfferings;
+  const selectedOfferingKey = assignment.courseCode && assignment.sectionID
+    ? `${assignment.courseCode}|${assignment.sectionID}`
+    : '';
 
   async function submit(action: () => Promise<unknown>, success: string) {
     setSubmitting(true);
@@ -343,7 +358,10 @@ function OfferingForms({
             deliveryMode: offering.deliveryMode,
             enrolledCount: Number(offering.enrolledCount),
             instructorID: Number(offering.instructorID),
-          }).then(() => setOffering({ courseCode: '', semesterID: '', sectionID: '', deliveryMode: 'In-Person', enrolledCount: '', instructorID: '' })),
+          }).then(() => {
+            setOffering({ courseCode: '', semesterID: '', sectionID: '', deliveryMode: 'In-Person', enrolledCount: '', instructorID: '' });
+            onOfferingCreated();
+          }),
           'Course offering created successfully.');
         }}>
           <h3>Create offering</h3>
@@ -367,11 +385,50 @@ function OfferingForms({
           'Teaching Assistant assigned successfully.');
         }}>
           <h3>Assign Teaching Assistant</h3>
-          <label>Semester<select required value={assignment.semesterID} onChange={(e) => setAssignment({ ...assignment, semesterID: e.target.value })}><option value="">Select semester</option>{semesters.map((s) => <option key={String(s.SemesterID)} value={String(s.SemesterID)}>{String(s.Name)} {String(s.AcademicYear)}</option>)}</select></label>
-          <label>Offering course code<input required maxLength={20} value={assignment.courseCode} onChange={(e) => setAssignment({ ...assignment, courseCode: e.target.value })} /></label>
-          <label>Section<input required maxLength={20} value={assignment.sectionID} onChange={(e) => setAssignment({ ...assignment, sectionID: e.target.value })} /></label>
+          <label>
+            Semester
+            <select
+              required
+              value={assignment.semesterID}
+              onChange={(e) => setAssignment({ ...assignment, semesterID: e.target.value, courseCode: '', sectionID: '' })}
+            >
+              <option value="">Select semester</option>
+              {semesters.map((s) => <option key={String(s.SemesterID)} value={String(s.SemesterID)}>{String(s.Name)} {String(s.AcademicYear)}</option>)}
+            </select>
+          </label>
+          <label>
+            Course offering
+            <select
+              required
+              value={selectedOfferingKey}
+              disabled={offeringsForTaSemester.length === 0}
+              onChange={(e) => {
+                const [courseCode = '', sectionID = ''] = e.target.value.split('|');
+                const matched = existingOfferings.find(
+                  (o) => String(o.CourseCode) === courseCode && String(o.SectionID) === sectionID
+                    && (!assignment.semesterID || String(o.SemesterID) === assignment.semesterID),
+                );
+                setAssignment((current) => ({
+                  ...current,
+                  courseCode,
+                  sectionID,
+                  semesterID: current.semesterID || (matched ? String(matched.SemesterID) : ''),
+                }));
+              }}
+            >
+              <option value="">{offeringsForTaSemester.length === 0 ? 'No offerings in this semester' : 'Select offering'}</option>
+              {offeringsForTaSemester.map((o, idx) => (
+                <option
+                  key={`${String(o.CourseCode)}-${String(o.SemesterID)}-${String(o.SectionID)}-${idx}`}
+                  value={`${String(o.CourseCode)}|${String(o.SectionID)}`}
+                >
+                  {String(o.CourseCode)} — {String(o.CourseTitle)} · Sec {String(o.SectionID)} ({String(o.InstructorName)})
+                </option>
+              ))}
+            </select>
+          </label>
           <label>Teaching Assistant<select required value={assignment.taid} onChange={(e) => setAssignment({ ...assignment, taid: e.target.value })}><option value="">Select Teaching Assistant</option>{teachingAssistants.map((ta) => <option key={String(ta.MemberID)} value={String(ta.MemberID)}>{String(ta.FullName)}</option>)}</select></label>
-          <button className="btn btn-primary" type="submit" disabled={submitting}>Assign Teaching Assistant</button>
+          <button className="btn btn-primary" type="submit" disabled={submitting || offeringsForTaSemester.length === 0}>Assign Teaching Assistant</button>
         </form>
       </div>
     </div>

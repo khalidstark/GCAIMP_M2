@@ -104,6 +104,7 @@ interface FormProps {
 function OpenReviewForm({ programs, onDone, onError }: FormProps & { programs: SqlRow[] }) {
   const empty = { programID: '', accreditingBody: '', reviewType: 'Full', reviewCycle: '', nextReviewDue: '' };
   const [form, setForm] = useState(empty);
+  const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -111,6 +112,7 @@ function OpenReviewForm({ programs, onDone, onError }: FormProps & { programs: S
       onError({ message: 'Review not opened.', reason: 'No program is selected.', steps: 'Choose the program to review.' });
       return;
     }
+    setBusy(true);
     try {
       const result = await component5Api.openReview({
         ...form,
@@ -121,6 +123,8 @@ function OpenReviewForm({ programs, onDone, onError }: FormProps & { programs: S
       onDone(result.message);
     } catch (err) {
       onError(problemOf(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -160,7 +164,7 @@ function OpenReviewForm({ programs, onDone, onError }: FormProps & { programs: S
           <input type="date" value={form.nextReviewDue} onChange={(e) => setForm({ ...form, nextReviewDue: e.target.value })} />
         </label>
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary">Open review</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Opening…' : 'Open review'}</button>
         </div>
       </form>
     </section>
@@ -171,9 +175,11 @@ function UpdateReviewForm({ review, onCancel, onDone, onError }: FormProps & { r
   const [status, setStatus] = useState(String(review.Status));
   const [decision, setDecision] = useState(String(review.Decision ?? ''));
   const [submissionDate, setSubmissionDate] = useState(review.SubmissionDate ? day(review.SubmissionDate) : '');
+  const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setBusy(true);
     try {
       const result = await component5Api.updateReview(Number(review.ReviewID), {
         status,
@@ -183,6 +189,8 @@ function UpdateReviewForm({ review, onCancel, onDone, onError }: FormProps & { r
       onDone(result.message);
     } catch (err) {
       onError(problemOf(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -210,8 +218,8 @@ function UpdateReviewForm({ review, onCancel, onDone, onError }: FormProps & { r
           <input type="date" value={submissionDate} onChange={(e) => setSubmissionDate(e.target.value)} />
         </label>
         <div className="form-actions">
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-          <button type="submit" className="btn btn-primary">Save</button>
+          <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
     </section>
