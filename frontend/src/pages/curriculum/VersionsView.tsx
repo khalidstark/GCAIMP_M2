@@ -52,7 +52,7 @@ export function VersionsView() {
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {versions.error && <Notice notice={{ kind: 'error', problem: versions.error }} onClose={() => undefined} />}
+      {versions.error && <Notice notice={{ kind: 'error', problem: versions.error }} />}
 
       <KpiRow items={items} total={rows.length} active={filter} onSelect={(key) => setFilter(nextFilter(filter, key))} />
 
@@ -147,7 +147,7 @@ function VersionDetail({ version, active, onNotice, onApproved }: {
 
   return (
     <div className="version-detail">
-      {courses.error && <Notice notice={{ kind: 'error', problem: courses.error }} onClose={() => undefined} />}
+      {courses.error && <Notice notice={{ kind: 'error', problem: courses.error }} />}
 
       <h4>Courses by study semester</h4>
       {groups.length === 0 && !courses.loading && <p className="muted small">This version has no courses yet.</p>}
@@ -170,7 +170,7 @@ function VersionDetail({ version, active, onNotice, onApproved }: {
       {baseline && (
         <>
           <h4>Compared with {baseline.VersionLabel} · {baseline.AcademicYear} (active)</h4>
-          {changes.error && <Notice notice={{ kind: 'error', problem: changes.error }} onClose={() => undefined} />}
+          {changes.error && <Notice notice={{ kind: 'error', problem: changes.error }} />}
           {changes.data && changes.data.length === 0 && (
             <p className="muted small">No course changes against the active version.</p>
           )}

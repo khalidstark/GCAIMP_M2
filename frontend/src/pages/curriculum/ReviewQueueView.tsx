@@ -77,7 +77,7 @@ export function ReviewQueueView() {
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {loadError && <Notice notice={{ kind: 'error', problem: loadError }} onClose={() => undefined} />}
+      {loadError && <Notice notice={{ kind: 'error', problem: loadError }} />}
 
       <KpiRow items={items} total={rows.length} active={filter} onSelect={(key) => setFilter(nextFilter(filter, key))} />
 

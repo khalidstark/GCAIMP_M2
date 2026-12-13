@@ -9,14 +9,15 @@ import '../component4.css';
 
 interface Props {
   session: Session | null;
+  initialView?: InnovationViewKey;
 }
 
 /**
  * Hosts Component 4 (Innovation Initiatives & Training). Each member sees only the sub-tabs
  * their roles allow, so a page is never reachable just by picking a tab that is not theirs.
  */
-export function InnovationPage({ session }: Props) {
-  const [choice, setChoice] = useState<InnovationViewKey | undefined>(undefined);
+export function InnovationPage({ session, initialView }: Props) {
+  const [choice, setChoice] = useState<InnovationViewKey | undefined>(initialView);
   // Set when "See it in Training" opens the Training tab on a particular tool.
   const [trainingToolId, setTrainingToolId] = useState<number | undefined>(undefined);
 

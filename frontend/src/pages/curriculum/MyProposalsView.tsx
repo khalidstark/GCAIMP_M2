@@ -74,7 +74,7 @@ export function MyProposalsView() {
         />
       )}
 
-      {list.error && <Notice notice={{ kind: 'error', problem: list.error }} onClose={() => undefined} />}
+      {list.error && <Notice notice={{ kind: 'error', problem: list.error }} />}
 
       <KpiRow
         items={items}

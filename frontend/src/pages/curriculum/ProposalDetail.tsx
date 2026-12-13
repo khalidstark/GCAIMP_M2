@@ -29,7 +29,7 @@ export function ProposalDetail({ proposalId, revision, actions }: Props) {
   const history = useLoad(() => component3Api.proposalHistory(proposalId), [proposalId, revision]);
 
   if (history.error) {
-    return <Notice notice={{ kind: 'error', problem: history.error }} onClose={() => undefined} />;
+    return <Notice notice={{ kind: 'error', problem: history.error }} />;
   }
   if (!history.data) {
     return <p className="muted">Loading the proposal's history…</p>;

@@ -10,7 +10,10 @@ using Gcaimp.Api.Rag.Ingestion;
 using Gcaimp.Api.Rag.VectorStore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -123,7 +126,22 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
 });
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var firstError = context.ModelState.Values
+                .SelectMany(v => v.Errors)
+                .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "One or more input fields are invalid." : e.ErrorMessage)
+                .FirstOrDefault() ?? "One or more input fields are invalid.";
+
+            return new BadRequestObjectResult(new ApiErrorResponse(
+                "Some fields are not valid.",
+                firstError,
+                "Review the highlighted fields and try again."));
+        };
+    });
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -132,6 +150,40 @@ var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.Conten
 Directory.CreateDirectory(webRoot);
 
 app.UseForwardedHeaders();
+
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        var feature = context.Features.Get<IExceptionHandlerFeature>();
+        var exception = feature?.Error;
+        var logger = context.RequestServices.GetRequiredService<ILogger<Program>>();
+
+        if (exception is SqlException sqlEx)
+        {
+            logger.LogWarning(sqlEx, "Unhandled SQL exception {Number} on {Path}.", sqlEx.Number, context.Request.Path);
+            if (sqlEx.Number is 547 or 2601 or 2627 or 8152 or 2628)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                    "The action could not be saved.",
+                    "One or more values violate a database rule or duplicate an existing record.",
+                    "Check your inputs, lengths, and referenced items, then try again."));
+                return;
+            }
+        }
+        else if (exception is not null)
+        {
+            logger.LogError(exception, "Unhandled exception on {Path}.", context.Request.Path);
+        }
+
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+            "An unexpected server error occurred.",
+            "The server could not complete your request.",
+            "Wait a moment and try again, or contact a System Admin if the problem persists."));
+    });
+});
 
 if (app.Environment.IsDevelopment())
 {

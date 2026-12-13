@@ -15,6 +15,7 @@ const TICKER = ['ILO → PLO mapping', 'Dean approvals', 'Accreditation reviews'
 
 interface AuthPageProps {
   onAuthenticated: (session: Session) => void;
+  initialNotice?: NoticeState;
 }
 
 const EMPTY_REGISTRATION = {
@@ -30,13 +31,13 @@ const EMPTY_REGISTRATION = {
   adminLevel: 'Standard',
 };
 
-export function AuthPage({ onAuthenticated }: AuthPageProps) {
+export function AuthPage({ onAuthenticated, initialNotice = null }: AuthPageProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [registration, setRegistration] = useState(EMPTY_REGISTRATION);
   const [faculties, setFaculties] = useState<{ FacultyID: number; Name: string }[]>([]);
-  const [notice, setNotice] = useState<NoticeState>(null);
+  const [notice, setNotice] = useState<NoticeState>(initialNotice);
   const [submitting, setSubmitting] = useState(false);
   const [greeting, setGreeting] = useState(0);
   const [showPassword, setShowPassword] = useState(false);

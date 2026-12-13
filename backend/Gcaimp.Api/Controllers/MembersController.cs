@@ -338,11 +338,22 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         [FromBody] UpdateAccountStatusRequest request,
         CancellationToken cancellationToken)
     {
+        var status = request.AccountStatus.Trim();
+        if (TryGetCurrentMemberId(out var currentId)
+            && currentId == memberId
+            && !string.Equals(status, "Active", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Account status update blocked.",
+                "You cannot suspend or deactivate your own signed-in System Admin account.",
+                "Ask another System Admin if your account status needs to be changed."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.UpdateAccountStatus",
             [
                 new SqlParameter("@MemberID", memberId),
-                new SqlParameter("@AccountStatus", request.AccountStatus.Trim())
+                new SqlParameter("@AccountStatus", status)
             ],
             CommandType.StoredProcedure,
             cancellationToken);

@@ -12,13 +12,14 @@ interface Props {
   session: Session | null;
   /** Set when another page deep-links here (for example the Dean's "Pending approvals" card). */
   initialView?: CurriculumViewKey;
+  onOpenInnovationApprovals?: () => void;
 }
 
 /**
  * Hosts the Curriculum workflow. Each member sees only the sub-tabs their roles allow, so a
  * page is never reachable just by picking a tab that is not theirs.
  */
-export function CurriculumPage({ session, initialView }: Props) {
+export function CurriculumPage({ session, initialView, onOpenInnovationApprovals }: Props) {
   const [choice, setChoice] = useState<CurriculumViewKey | undefined>(initialView);
 
   if (!session) {
@@ -54,7 +55,7 @@ export function CurriculumPage({ session, initialView }: Props) {
         {current === 'catalog' && <CatalogView />}
         {current === 'my-proposals' && <MyProposalsView />}
         {current === 'review' && <ReviewQueueView />}
-        {current === 'approvals' && <DeanApprovalsView />}
+        {current === 'approvals' && <DeanApprovalsView onOpenInnovationApprovals={onOpenInnovationApprovals} />}
         {current === 'versions' && <VersionsView />}
         {current === 'escalations' && <EscalationsView />}
       </div>

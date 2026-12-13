@@ -348,7 +348,7 @@ function ToolAdoption() {
       <div className="tool-list">
         {rows.map((r, i) => (
           <div key={String(r.ToolID)} className="tool-row" style={{ '--i': i } as CSSProperties}>
-            <span className="tool-name">{r.ToolName}<span className={`status status-${String(r.Status).toLowerCase()}`}>{r.Status}</span></span>
+            <span className="tool-name">{r.ToolName}<span className={`status status-${String(r.Status).toLowerCase().replace(/\s+/g, '-')}`}>{r.Status}</span></span>
             <span className="tool-bar"><span style={{ '--w': `${(num(r.NumberOfInitiatives) / most) * 100}%` } as CSSProperties} /></span>
             <span className="tool-stat"><b>{r.NumberOfInitiatives}</b> initiatives</span>
             <span className="tool-stat"><b>{r.NumberOfFaculties}</b> faculties</span>
@@ -412,11 +412,21 @@ function FacultyDashboard({ semesterId, replay, onNavigate }: { semesterId: numb
 
 function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab: TabKey) => void; onCountChange: () => void }) {
   const [rows, setRows] = useState<SqlRow[]>([]);
+  const [unreadCount, setUnreadCount] = useState<number | null>(null);
   const [popping, setPopping] = useState<number | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
 
-  const load = () => component5Api.notifications(false).then((r) => setRows(r.slice(0, 4))).catch(() => setRows([]));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    Promise.all([component5Api.notifications(false), component5Api.unreadCount()])
+      .then(([list, count]) => {
+        setRows(list.slice(0, 4));
+        setUnreadCount(count.unreadCount);
+      })
+      .catch((err) => {
+        setRows([]);
+        setNotice({ kind: 'error', problem: problemOf(err) });
+      });
+  }, []);
 
   async function markRead(id: number) {
     setPopping(id);
@@ -424,6 +434,8 @@ function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab:
     try {
       await component5Api.markRead(id);
       setRows((current) => current.map((r) => (Number(r.NotificationID) === id ? { ...r, ReadStatus: true } : r)));
+      setUnreadCount((current) => (current !== null ? Math.max(0, current - 1) : null));
+      setNotice({ kind: 'success', text: 'Marked as read.' });
       onCountChange();
     } catch (err) {
       setNotice({ kind: 'error', problem: problemOf(err) });
@@ -432,7 +444,7 @@ function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab:
     }
   }
 
-  const unread = rows.filter((r) => !r.ReadStatus).length;
+  const unread = unreadCount ?? rows.filter((r) => !r.ReadStatus).length;
 
   return (
     <div className="side-card">
@@ -441,7 +453,7 @@ function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab:
         <span className="muted small">{unread} unread</span>
       </div>
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {rows.length === 0 && <p className="muted small">Nothing yet.</p>}
+      {rows.length === 0 && !notice && <p className="muted small">Nothing yet.</p>}
       <ul className="mini-inbox">
         {rows.map((r) => {
           const id = Number(r.NotificationID);
@@ -451,6 +463,7 @@ function NotificationsPreview({ onNavigate, onCountChange }: { onNavigate: (tab:
               <button
                 type="button"
                 className={`tick ${read ? 'done' : ''} ${popping === id ? 'pop' : ''}`}
+                disabled={read}
                 onClick={() => !read && markRead(id)}
                 aria-label={read ? 'Read' : 'Mark as read'}
               >

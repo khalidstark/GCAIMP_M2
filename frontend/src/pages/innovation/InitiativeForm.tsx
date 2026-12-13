@@ -83,7 +83,7 @@ export function InitiativeForm({ className = '', onNotice, onCancel, onDone }: P
 
   const loadError = semesters.error ?? assessments.error ?? offerings.error;
   if (loadError) {
-    return <Notice notice={{ kind: 'error', problem: loadError }} onClose={() => undefined} />;
+    return <Notice notice={{ kind: 'error', problem: loadError }} />;
   }
   if (!semesters.data || !assessments.data) {
     return <p className="muted">Loading semesters and assessments…</p>;

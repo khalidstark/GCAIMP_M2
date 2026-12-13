@@ -1,7 +1,9 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { problemOf, type ApiProblem } from '../api/component5';
 import { gcaimpApi } from '../api/gcaimp';
 import type { TabKey } from '../App';
 import { Icon, type IconName } from '../components/Icon';
+import { Notice } from '../components/Notice';
 import type { HealthStatus } from '../types/gcaimp';
 
 export interface Shortcut {
@@ -17,14 +19,14 @@ interface Props {
 
 export function OverviewPage({ shortcuts = [], onNavigate }: Props) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiProblem | null>(null);
 
   useEffect(() => {
     gcaimpApi
       .getHealth()
       .then(setHealth)
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'API unreachable');
+        setError(problemOf(err));
       });
   }, []);
 
@@ -54,15 +56,7 @@ export function OverviewPage({ shortcuts = [], onNavigate }: Props) {
             </span>
           )}
         </div>
-        {error && (
-          <div className="notice notice-error" role="alert">
-            <div>
-              <span className="notice-label">The server is not answering.</span>
-              <p><strong>Why:</strong> {error}</p>
-              <p><strong>How to fix:</strong> Start <code>backend/Gcaimp.Api</code>, then refresh this page.</p>
-            </div>
-          </div>
-        )}
+        {error && <Notice notice={{ kind: 'error', problem: error }} />}
         {!error && !health && <div className="skeleton"><span /><span /></div>}
         {health && (
           <div className="status-grid">
@@ -88,7 +82,7 @@ export function OverviewPage({ shortcuts = [], onNavigate }: Props) {
       <details className="panel build-notes">
         <summary>Under the hood</summary>
         <ul className="arch-list">
-          <li><strong>SQL layer:</strong> <code>Tables.sql</code>, <code>Insertions.sql</code>, <code>procedures/*.sql</code>, <code>executions/*.sql</code></li>
+          <li><strong>SQL layer:</strong> <code>Tables.sql</code>, <code>Insertions.sql</code>, <code>Procedures.sql</code>, <code>Executions.sql</code></li>
           <li><strong>.NET Web API (<code>backend/Gcaimp.Api</code>):</strong> ASP.NET Core controllers calling the GCAIMP stored procedures and functions through <code>ISqlExecutor</code>.</li>
           <li><strong>React frontend (<code>frontend/</code>):</strong> Vite, React and TypeScript, organised by academic area.</li>
         </ul>

@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
 const mocks = vi.hoisted(() => ({
   me: vi.fn(),
+  logout: vi.fn(),
   unreadCount: vi.fn(),
   getHealth: vi.fn(),
 }));
@@ -15,6 +17,7 @@ vi.mock('./api/component5', async (importOriginal) => {
     component5Api: {
       ...actual.component5Api,
       me: mocks.me,
+      logout: mocks.logout,
       unreadCount: mocks.unreadCount,
     },
   };
@@ -23,6 +26,8 @@ vi.mock('./api/component5', async (importOriginal) => {
 vi.mock('./api/gcaimp', () => ({
   gcaimpApi: {
     getHealth: mocks.getHealth,
+    getCourses: vi.fn().mockResolvedValue([]),
+    getSemesters: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -81,5 +86,23 @@ describe('App topbar avatar and AI Evaluation navigation label', () => {
     expect(within(nav).getByRole('button', { name: 'AI Evaluation' })).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Abdullah Saad profile' })).toBeNull();
     expect(screen.getByText('AS')).toBeInTheDocument();
+  });
+
+  it('supports role-scoped topbar search navigation and displays sign-out confirmation', async () => {
+    mocks.me.mockResolvedValue(makeSession(null));
+    mocks.logout.mockResolvedValue({ message: 'Signed out successfully.' });
+    const user = userEvent.setup();
+    render(<App />);
+
+    const searchInput = await screen.findByLabelText('Search');
+    await user.type(searchInput, 'AI');
+    const results = await screen.findByRole('listbox', { name: 'Matching sections' });
+    await user.click(within(results).getByRole('option', { name: 'AI Evaluation' }));
+
+    expect(await screen.findByRole('heading', { name: 'Course materials & evidence' })).toBeInTheDocument();
+    expect(searchInput).toHaveValue('');
+
+    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Signed out successfully.')).toBeInTheDocument();
   });
 });

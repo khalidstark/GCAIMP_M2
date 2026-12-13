@@ -71,11 +71,29 @@ public sealed class OfferingsController(ISqlExecutor sqlExecutor) : ControllerBa
         [FromBody] AddSemesterRequest request,
         CancellationToken cancellationToken)
     {
+        var name = request.Name.Trim();
+        var academicYear = request.AcademicYear.Trim();
+        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(academicYear))
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Semester not added.",
+                "Semester name and academic year are required.",
+                "Enter a valid name and academic year, then try again."));
+        }
+
+        if (request.EndDate <= request.StartDate)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Semester not added.",
+                "End date must be after start date.",
+                "Adjust the semester start and end dates and try again."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AddSemester",
             [
-                new SqlParameter("@Name", request.Name),
-                new SqlParameter("@AcademicYear", request.AcademicYear),
+                new SqlParameter("@Name", name),
+                new SqlParameter("@AcademicYear", academicYear),
                 new SqlParameter("@StartDate", request.StartDate.ToDateTime(TimeOnly.MinValue)),
                 new SqlParameter("@EndDate", request.EndDate.ToDateTime(TimeOnly.MinValue))
             ],
@@ -93,8 +111,8 @@ public sealed class OfferingsController(ISqlExecutor sqlExecutor) : ControllerBa
         return Created(string.Empty, new
         {
             message = result.Messages.FirstOrDefault() ?? "Semester added.",
-            request.Name,
-            request.AcademicYear
+            Name = name,
+            AcademicYear = academicYear
         });
     }
 

@@ -11,7 +11,11 @@ import { KpiRow, type KpiItem } from './KpiRow';
 import { PageHead } from './PageHead';
 import { ProposalDetail } from './ProposalDetail';
 
-export function DeanApprovalsView() {
+interface Props {
+  onOpenInnovationApprovals?: () => void;
+}
+
+export function DeanApprovalsView({ onOpenInnovationApprovals }: Props) {
   const pending = useLoad(component3Api.facultyPendingApprovals, []);
   const [filter, setFilter] = useState<string>('all');
   const [notice, setNotice] = useState<NoticeState>(null);
@@ -47,7 +51,7 @@ export function DeanApprovalsView() {
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {pending.error && <Notice notice={{ kind: 'error', problem: pending.error }} onClose={() => undefined} />}
+      {pending.error && <Notice notice={{ kind: 'error', problem: pending.error }} />}
 
       <KpiRow
         items={items}
@@ -79,7 +83,19 @@ export function DeanApprovalsView() {
                   kicker={`Initiative #${item.ItemID}`}
                   title={item.Title}
                   meta={meta}
-                  trailing={<StatusChip label="Read-only · decided in Innovation" tone="grey" />}
+                  trailing={
+                    onOpenInnovationApprovals ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-small"
+                        onClick={onOpenInnovationApprovals}
+                      >
+                        Review in Innovation
+                      </button>
+                    ) : (
+                      <StatusChip label="Decided in Innovation" tone="grey" />
+                    )
+                  }
                 />
               );
             }

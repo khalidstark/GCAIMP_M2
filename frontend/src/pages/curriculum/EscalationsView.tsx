@@ -10,6 +10,7 @@ import { ExpandableRow } from './ExpandableRow';
 import { KpiRow, type KpiItem } from './KpiRow';
 import { PageHead } from './PageHead';
 import { ProposalDetail } from './ProposalDetail';
+import { InitiativeDetail } from '../innovation/InitiativeDetail';
 
 export function EscalationsView() {
   const escalated = useLoad(component3Api.escalated, []);
@@ -25,7 +26,7 @@ export function EscalationsView() {
   const items: KpiItem[] = [
     { key: 'all', label: 'Escalated to you', value: rows.length, icon: 'alert', tone: 'red', hint: 'Need a university decision' },
     { key: 'proposals', label: 'Proposals', value: proposalCount, icon: 'file', tone: 'lav', hint: 'With full approval history' },
-    { key: 'initiatives', label: 'Initiatives', value: initiativeCount, icon: 'bulb', tone: 'amber', hint: 'Decided here, detailed in Innovation' },
+    { key: 'initiatives', label: 'Initiatives', value: initiativeCount, icon: 'bulb', tone: 'amber', hint: 'With full milestones & evidence' },
   ];
 
   const visible = rows.filter((r) => {
@@ -47,7 +48,7 @@ export function EscalationsView() {
       />
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      {escalated.error && <Notice notice={{ kind: 'error', problem: escalated.error }} onClose={() => undefined} />}
+      {escalated.error && <Notice notice={{ kind: 'error', problem: escalated.error }} />}
 
       <KpiRow items={items} total={rows.length} active={filter} onSelect={(key) => setFilter(nextFilter(filter, key))} />
 
@@ -91,10 +92,11 @@ export function EscalationsView() {
                   trailing={<StatusChip label="Escalated to University" tone="lav" />}
                   flash={item.ItemID === flashId}
                 >
-                  <p className="muted small">
-                    The decision updates the initiative's status. Its full details are in Innovation.
-                  </p>
-                  {decide('Initiative')}
+                  <InitiativeDetail
+                    initiativeId={item.ItemID}
+                    revision={revision}
+                    actions={() => decide('Initiative')}
+                  />
                 </ExpandableRow>
               );
             }

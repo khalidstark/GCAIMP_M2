@@ -5,7 +5,7 @@ export type NoticeState =
   | { kind: 'error'; problem: ApiProblem }
   | null;
 
-export function Notice({ notice, onClose }: { notice: NoticeState; onClose: () => void }) {
+export function Notice({ notice, onClose }: { notice: NoticeState; onClose?: () => void }) {
   if (!notice) return null;
 
   if (notice.kind === 'success') {
@@ -14,7 +14,7 @@ export function Notice({ notice, onClose }: { notice: NoticeState; onClose: () =
         <div>
           <strong>Done.</strong> {notice.text}
         </div>
-        <button type="button" className="notice-close" onClick={onClose} aria-label="Close">×</button>
+        {onClose && <button type="button" className="notice-close" onClick={onClose} aria-label="Close">×</button>}
       </div>
     );
   }
@@ -26,7 +26,7 @@ export function Notice({ notice, onClose }: { notice: NoticeState; onClose: () =
         <p><span className="notice-label">Why:</span> {notice.problem.reason}</p>
         {notice.problem.steps && <p><span className="notice-label">How to fix:</span> {notice.problem.steps}</p>}
       </div>
-      <button type="button" className="notice-close" onClick={onClose} aria-label="Close">×</button>
+      {onClose && <button type="button" className="notice-close" onClick={onClose} aria-label="Close">×</button>}
     </div>
   );
 }
