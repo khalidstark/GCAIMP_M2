@@ -477,11 +477,13 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
         </section>
       )}
 
-      <SqlDataPanel
-        title="Faculty Member Statistics"
-        endpointLabel="GET /api/members/faculty-stats → dbo.GetFacultyMemberStats()"
-        loader={gcaimpApi.getFacultyMemberStats}
-      />
+      {isAdmin && (
+        <SqlDataPanel
+          title="Faculty Member Statistics"
+          endpointLabel="GET /api/members/faculty-stats → dbo.GetFacultyMemberStats()"
+          loader={gcaimpApi.getFacultyMemberStats}
+        />
+      )}
     </div>
   );
 }

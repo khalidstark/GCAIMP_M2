@@ -71,6 +71,24 @@ describe('MembersPage', () => {
     expect(uploadCall?.[1]?.body).toBeInstanceOf(FormData);
   });
 
+  it('keeps faculty-wide statistics available only to System Admins', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith('/members/me/profile')) return response(PROFILE);
+      return response([]);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const instructorSession = { ...SESSION, roles: [ROLES.instructor] };
+
+    render(<MembersPage session={instructorSession} onSessionChange={vi.fn()} />);
+
+    expect(await screen.findByText('New Member')).toBeInTheDocument();
+    expect(screen.queryByText('Faculty Member Statistics')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/members/faculty-stats',
+      expect.anything(),
+    );
+  });
+
   it('lets System Admins inspect members and update account status', async () => {
     const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const path = String(url);
@@ -84,6 +102,7 @@ describe('MembersPage', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<MembersPage session={SESSION} onSessionChange={vi.fn()} />);
+    expect(await screen.findByText('Faculty Member Statistics')).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /New Member/ }));
 
     await screen.findByRole('heading', { name: 'New Member' });
