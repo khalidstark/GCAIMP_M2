@@ -1,0 +1,9 @@
+**/bin
+**/obj
+**/.vs
+**/*.user
+**/*.suo
+Gcaimp.Api.Tests
+Gcaimp.Api/wwwroot/uploads
+**/.env
+.DS_Store
