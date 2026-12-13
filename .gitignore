@@ -15,7 +15,7 @@ frontend/dist/
 frontend/.env
 frontend/.env.local
 
-# Local environment files and uploaded artifacts
+# RAG secrets, local vector-store artifacts, and uploaded course materials
 .env
 backend/**/.env
 tools/qdrant/

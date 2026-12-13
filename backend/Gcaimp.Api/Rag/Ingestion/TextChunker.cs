@@ -22,9 +22,24 @@ public sealed partial class TextChunker
             var normalized = NormalizeWhitespace(segment.Text);
             if (string.IsNullOrWhiteSpace(normalized))
             {
+                if (segment.Images.Count > 0)
+                {
+                    var imageOnlyText = string.IsNullOrWhiteSpace(segment.Heading)
+                        ? $"Visual content on page or slide {segment.PageOrSlideNo}"
+                        : $"Visual content: {segment.Heading}";
+                    chunks.Add(new TextChunk(
+                        chunkIndex++,
+                        segment.PageOrSlideNo,
+                        segment.Heading,
+                        imageOnlyText,
+                        EstimateTokens(imageOnlyText),
+                        segment.Images));
+                }
+
                 continue;
             }
 
+            var segmentStart = chunks.Count;
             var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             // Approximate ~0.75 words per token -> ~1.33 tokens per word; using word count * 4/3 or char/4.
             var maxWords = Math.Max(40, (int)(targetTokens * 0.75));
@@ -48,6 +63,11 @@ public sealed partial class TextChunker
                 {
                     break;
                 }
+            }
+
+            if (segment.Images.Count > 0 && chunks.Count > segmentStart)
+            {
+                chunks[^1] = chunks[^1] with { Images = segment.Images };
             }
         }
 
@@ -105,6 +125,22 @@ public sealed partial class TextChunker
         }
 
         return questions;
+    }
+
+    public IReadOnlyList<int> FindQuestionNumbers(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        return text.Replace("\r\n", "\n")
+            .Split('\n')
+            .Select(line => QuestionHeaderRegex().Match(line))
+            .Where(match => match.Success && int.TryParse(match.Groups[1].Value, out _))
+            .Select(match => int.Parse(match.Groups[1].Value))
+            .Distinct()
+            .ToList();
     }
 
     public IReadOnlyList<TopicOutlineItem> BuildOutline(IReadOnlyList<ExtractedSegment> segments, int maxItems = 50)

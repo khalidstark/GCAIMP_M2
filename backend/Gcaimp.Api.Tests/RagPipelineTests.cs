@@ -12,7 +12,9 @@ using Gcaimp.Api.Rag.Evaluation;
 using Gcaimp.Api.Rag.Ingestion;
 using Gcaimp.Api.Rag.Models;
 using Gcaimp.Api.Rag.VectorStore;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
@@ -60,14 +62,12 @@ public sealed class DotEnvAndRagOptionsTests
     }
 
     [Fact]
-    public void RagOptions_FallsBackVisionAndEmbeddingToChat_AndAllowsMixedProviderOverrides()
+    public void RagOptions_UsesChatForImageDescriptions_AndAllowsEmbeddingOverrides()
     {
         var keys = new[]
         {
             "RAG_CHAT_BASE_URL", "RAG_CHAT_API_KEY", "RAG_CHAT_MODEL",
-            "RAG_VISION_BASE_URL", "RAG_VISION_API_KEY", "RAG_VISION_MODEL",
-            "RAG_EMBEDDING_BASE_URL", "RAG_EMBEDDING_API_KEY", "RAG_EMBEDDING_MODEL",
-            "QDRANT_HOST", "QDRANT_PORT"
+            "RAG_EMBEDDING_BASE_URL", "RAG_EMBEDDING_API_KEY", "RAG_EMBEDDING_MODEL"
         };
         var saved = keys.ToDictionary(k => k, Environment.GetEnvironmentVariable);
 
@@ -85,16 +85,10 @@ public sealed class DotEnvAndRagOptionsTests
             var opts = RagOptions.FromEnvironment();
             Assert.Equal("https://api.x.ai/v1", opts.Chat.BaseUrl);
             Assert.Equal("grok-3-mini", opts.Chat.Model);
-            // Vision falls back to Chat when unset
-            Assert.Equal("https://api.x.ai/v1", opts.Vision.BaseUrl);
-            Assert.Equal("xai-key", opts.Vision.ApiKey);
-            Assert.Equal("grok-3-mini", opts.Vision.Model);
             // Embedding uses explicit override
             Assert.Equal("https://generativelanguage.googleapis.com/v1beta/openai/", opts.Embedding.BaseUrl);
             Assert.Equal("gem-key", opts.Embedding.ApiKey);
             Assert.Equal("gemini-embedding-001", opts.Embedding.Model);
-            Assert.Equal("localhost", opts.QdrantHost);
-            Assert.Equal(6334, opts.QdrantPort);
         }
         finally
         {
@@ -131,6 +125,26 @@ public sealed class TextChunkerTests
     }
 
     [Fact]
+    public void ChunkSegments_PreservesImagesOnFinalChunk_AndKeepsImageOnlySegments()
+    {
+        var chunker = new TextChunker();
+        var image = new ExtractedImage([1, 2, 3], "image/png", "diagram");
+        var segments = new[]
+        {
+            new ExtractedSegment(1, "Long section", string.Join(' ', Enumerable.Range(1, 100).Select(i => $"word{i}")), [image]),
+            new ExtractedSegment(2, "Image-only slide", string.Empty, [image])
+        };
+
+        var chunks = chunker.ChunkSegments(segments, targetTokens: 50, overlapTokens: 5);
+
+        Assert.True(chunks.Count >= 3);
+        Assert.All(chunks.Take(chunks.Count - 2), chunk => Assert.Empty(chunk.Images ?? []));
+        Assert.Contains(image, chunks[^2].Images!);
+        Assert.Equal("Visual content: Image-only slide", chunks[^1].TextContent);
+        Assert.Contains(image, chunks[^1].Images!);
+    }
+
+    [Fact]
     public void SplitExamQuestions_SplitsNumberedQuestions()
     {
         var chunker = new TextChunker();
@@ -150,6 +164,17 @@ public sealed class TextChunkerTests
         Assert.Equal(3, questions[2].QuestionNumber);
         Assert.Contains("GROUP BY", questions[2].QuestionText);
     }
+
+    [Fact]
+    public void FindQuestionNumbers_ReturnsHeadersFromSourceSegment()
+    {
+        var chunker = new TextChunker();
+
+        var questionNumbers = chunker.FindQuestionNumbers(
+            "1. Draw the schema.\nQuestion 2: Use the schema from Question 1.");
+
+        Assert.Equal([1, 2], questionNumbers);
+    }
 }
 
 public sealed class DocumentTextExtractorTests
@@ -160,7 +185,7 @@ public sealed class DocumentTextExtractorTests
         var fakeLlm = new FakeLlmClient { VisionDescription = "ER diagram showing Student 1-to-N Enrollment." };
         var options = new RagOptions
         {
-            Vision = new ProviderEndpointOptions("https://example.test/v1", "test-key", "vision-model"),
+            Chat = new ProviderEndpointOptions("https://example.test/v1", "test-key", "chat-model"),
             EnableImageExtraction = true
         };
         var extractor = new DocumentTextExtractor(fakeLlm, options);
@@ -180,6 +205,28 @@ public sealed class DocumentTextExtractorTests
         Assert.Contains("Remind students about cardinality notation.", slide.Text);
         Assert.Contains("[Visual Content: ER diagram showing Student 1-to-N Enrollment.]", slide.Text);
         Assert.Equal(1, fakeLlm.VisionCallCount);
+    }
+
+    [Fact]
+    public async Task ExtractRawAsync_Pptx_PreservesImagesWithoutCallingVision()
+    {
+        var fakeLlm = new FakeLlmClient { VisionDescription = "This should not be requested." };
+        var extractor = new DocumentTextExtractor(fakeLlm, new RagOptions
+        {
+            Chat = new ProviderEndpointOptions("https://example.test/v1", "test-key", "chat-model"),
+            EnableImageExtraction = true
+        });
+
+        using var stream = new MemoryStream();
+        BuildSamplePptx(stream);
+        stream.Position = 0;
+
+        var segments = await extractor.ExtractRawAsync(stream, "Exam.pptx");
+
+        Assert.Single(segments);
+        Assert.NotEmpty(segments[0].Images);
+        Assert.DoesNotContain("Visual Content:", segments[0].Text);
+        Assert.Equal(0, fakeLlm.VisionCallCount);
     }
 
     [Fact]
@@ -230,7 +277,9 @@ public sealed class DocumentTextExtractorTests
         Assert.Contains("Task | Points", segments[0].Text);
     }
 
-    private static void BuildSamplePptx(Stream target)
+    internal static void BuildSamplePptx(
+        Stream target,
+        string bodyText = "Weak entities require an identifying relationship.")
     {
         using var presentation = PresentationDocument.Create(target, PresentationDocumentType.Presentation, true);
         var presPart = presentation.AddPresentationPart();
@@ -253,7 +302,7 @@ public sealed class DocumentTextExtractorTests
                 new ApplicationNonVisualDrawingProperties(new PlaceholderShape { Type = PlaceholderValues.Body })),
             new P.ShapeProperties(),
             new P.TextBody(new A.BodyProperties(), new A.ListStyle(),
-                new A.Paragraph(new A.Run(new A.Text("Weak entities require an identifying relationship.")))));
+                new A.Paragraph(new A.Run(new A.Text(bodyText)))));
 
         slidePart.Slide = new Slide(new CommonSlideData(new ShapeTree(
             new P.NonVisualGroupShapeProperties(
@@ -300,6 +349,112 @@ public sealed class DocumentTextExtractorTests
     }
 }
 
+public sealed class ExamQuestionFacetPlannerTests
+{
+    [Fact]
+    public async Task PlanAsync_PreservesQuestionPartsAndEarlierQuestionDependencies()
+    {
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "questions": [
+                    {
+                      "questionNumber": 1,
+                      "dependsOnQuestionNumbers": [],
+                      "facets": [
+                        { "partId": "a", "searchQuery": "Find a key" },
+                        { "partId": "b", "searchQuery": "Check normal form" }
+                      ]
+                    },
+                    {
+                      "questionNumber": 2,
+                      "dependsOnQuestionNumbers": [1],
+                      "facets": [
+                        { "partId": "main", "searchQuery": "Decompose the relation from question 1" }
+                      ]
+                    }
+                  ]
+                }
+                """
+        };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        var plan = await planner.PlanAsync([
+            new ExamQuestionInput(1, "Relation R(A,B,C), with parts (a) and (b)."),
+            new ExamQuestionInput(2, "Using Question 1, decompose R.")
+        ]);
+
+        Assert.Equal(2, plan.Questions!.Count);
+        Assert.Equal(["a", "b"], plan.Questions[0].Facets!.Select(facet => facet.PartId));
+        Assert.Equal([1], plan.Questions[1].DependsOnQuestionNumbers);
+        Assert.Single(llm.JsonCalls);
+        Assert.Contains("Relation R(A,B,C)", llm.JsonCalls[0].UserPrompt);
+        Assert.Contains("Using Question 1", llm.JsonCalls[0].UserPrompt);
+    }
+
+    [Fact]
+    public async Task PlanAsync_RejectsForwardQuestionDependencies()
+    {
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "questions": [
+                    { "questionNumber": 1, "dependsOnQuestionNumbers": [2], "facets": [] },
+                    { "questionNumber": 2, "dependsOnQuestionNumbers": [], "facets": [] }
+                  ]
+                }
+                """
+        };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => planner.PlanAsync([
+            new ExamQuestionInput(1, "Question one."),
+            new ExamQuestionInput(2, "Question two.")
+        ]));
+    }
+
+    [Fact]
+    public async Task PlanAsync_AllowsAValidQuestionPlanWithNoFacets()
+    {
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "questions": [
+                    { "questionNumber": 1, "dependsOnQuestionNumbers": [], "facets": [] }
+                  ]
+                }
+                """
+        };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        var plan = await planner.PlanAsync([new ExamQuestionInput(1, "A whole-question query.")]);
+
+        Assert.Empty(plan.Questions!.Single().Facets!);
+    }
+
+    [Fact]
+    public async Task PlanAsync_RejectsMissingFacetLists()
+    {
+        var llm = new FakeLlmClient
+        {
+            JsonResponse = """
+                {
+                  "questions": [
+                    { "questionNumber": 1, "dependsOnQuestionNumbers": [] }
+                  ]
+                }
+                """
+        };
+        var planner = new ExamQuestionFacetPlanner(llm);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            planner.PlanAsync([new ExamQuestionInput(1, "A question with explicit parts.")]));
+    }
+}
+
 public sealed class CurriculumRagEvaluatorTests
 {
     [Fact]
@@ -316,6 +471,7 @@ public sealed class CurriculumRagEvaluatorTests
                 ["Category"] = "Slide",
                 ["Title"] = "Lecture 3 - SQL",
                 ["LectureNumber"] = 3,
+                ["FilePath"] = null,
                 ["ExtractedOutlineJson"] = "[]"
             },
             new Dictionary<string, object?>
@@ -324,13 +480,14 @@ public sealed class CurriculumRagEvaluatorTests
                 ["Category"] = "Exam",
                 ["Title"] = "Midterm Exam",
                 ["LectureNumber"] = 6,
+                ["FilePath"] = null,
                 ["ExtractedOutlineJson"] = "[]"
             }
         ]);
         sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
             new Dictionary<string, object?>
             {
-                ["TextContent"] = "1. Write a JOIN query.\n2. Normalize R to BCNF."
+                ["TextContent"] = "1. (a) Write a JOIN query. (b) Explain the role of a foreign key.\n2. Using the schema and dependencies in Question 1, normalize R to BCNF."
             }
         ]);
         sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
@@ -347,7 +504,30 @@ public sealed class CurriculumRagEvaluatorTests
 
         var llm = new FakeLlmClient
         {
-            JsonResponse = """
+            JsonResponses =
+            {
+                """
+                {
+                  "questions": [
+                    {
+                      "questionNumber": 1,
+                      "dependsOnQuestionNumbers": [],
+                      "facets": [
+                        { "partId": "a", "searchQuery": "Write a JOIN query" },
+                        { "partId": "b", "searchQuery": "Explain the role of a foreign key" }
+                      ]
+                    },
+                    {
+                      "questionNumber": 2,
+                      "dependsOnQuestionNumbers": [1],
+                      "facets": [
+                        { "partId": "main", "searchQuery": "Normalize relation R to BCNF using its stated dependencies" }
+                      ]
+                    }
+                  ]
+                }
+                """,
+                """
                 {
                   "score": 50,
                   "summary": "Question 2 is missing from delivered lectures up to Lecture 6.",
@@ -371,15 +551,25 @@ public sealed class CurriculumRagEvaluatorTests
                   ]
                 }
                 """
+            }
         };
 
+        var embeddingClient = new FakeEmbeddingClient();
         var evaluator = new CurriculumRagEvaluator(
-            sql, vectorIndex, new FakeEmbeddingClient(), llm, new TextChunker());
+            sql,
+            vectorIndex,
+            embeddingClient,
+            llm,
+            new TextChunker(),
+            new DocumentTextExtractor(llm, new RagOptions()),
+            new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
 
         var result = await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
 
         Assert.Equal(77, result.EvaluationId);
         Assert.Equal(50m, result.OverallScore);
+        Assert.False(result.IsPartial);
         Assert.NotNull(result.Findings);
         var exam = Assert.Single(result.Findings!.ExamReadiness);
         Assert.Equal(6, exam.UpToLectureNumber);
@@ -389,9 +579,182 @@ public sealed class CurriculumRagEvaluatorTests
         // Non-existent / stale chunk ID 999 cannot produce ghost citations
         Assert.Empty(exam.QuestionFindings[1].Citations);
 
-        // Verify strict LectureNumber <= 6 cutoff was passed for Slide+Assignment searches
+        // Verify strict lecture cutoff and per-facet candidate limits were preserved.
         Assert.Contains(vectorIndex.SearchCalls, c => c.MaxLectureNumber == 6 && c.Categories.Contains("Slide"));
         Assert.Contains(vectorIndex.SearchCalls, c => c.MaxLectureNumber is null && c.Categories.Contains("Textbook"));
+        Assert.All(
+            vectorIndex.SearchCalls.Where(c => c.Categories.Contains("Slide") || c.Categories.Contains("Assignment")),
+            call => Assert.Equal(3, call.Limit));
+        Assert.All(
+            vectorIndex.SearchCalls.Where(c => c.Categories.Contains("Textbook")),
+            call => Assert.Equal(2, call.Limit));
+        Assert.Equal(10, vectorIndex.SearchCalls.Count);
+        Assert.Contains(embeddingClient.Inputs, text =>
+            text.Contains("Question 1:", StringComparison.Ordinal) &&
+            text.Contains("Normalize relation R to BCNF", StringComparison.Ordinal));
+        Assert.Contains("Depends on earlier questions: 1.", llm.JsonCalls[1].UserPrompt);
+        Assert.False(exam.IsPartial);
+        Assert.Empty(exam.UncoveredParts);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_MarksPartsUncoveredWhenExamEvidenceBudgetIsExceeded()
+    {
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+            new Dictionary<string, object?> { ["CourseCode"] = "CSEN501", ["Title"] = "Databases", ["Description"] = "DB Systems" }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 20,
+                ["Category"] = "Exam",
+                ["Title"] = "Midterm Exam",
+                ["LectureNumber"] = 6,
+                ["FilePath"] = null,
+                ["ExtractedOutlineJson"] = "[]"
+            }
+        ]);
+        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+            new Dictionary<string, object?> { ["TextContent"] = "1. Multi-part question." }
+        ]);
+        sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+            new Dictionary<string, object?>
+            {
+                ["EvaluationID"] = 78,
+                ["CreatedAt"] = new DateTime(2026, 12, 12, 12, 0, 0)
+            }
+        ]);
+
+        var facets = Enumerable.Range(1, 41)
+            .Select(index => new { partId = $"part-{index}", searchQuery = $"Search topic {index}" })
+            .ToList();
+        var facetPlanJson = JsonSerializer.Serialize(new
+        {
+            questions = new[]
+            {
+                new { questionNumber = 1, dependsOnQuestionNumbers = Array.Empty<int>(), facets }
+            }
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        var vectorIndex = new FakeVectorIndexService();
+        var deliveredHitId = 1000L;
+        var textbookHitId = 2000L;
+        vectorIndex.SearchResultsProvider = (_, categories, _) =>
+        {
+            if (categories.Contains(MaterialCategories.Textbook))
+            {
+                var id = textbookHitId++;
+                return [new VectorSearchHit(id, 20, "CSEN501", "Textbook", 0, 1, "Topic", 0.8f, $"Textbook chunk {id}")];
+            }
+
+            var deliveredId = deliveredHitId++;
+            return [new VectorSearchHit(deliveredId, 20, "CSEN501", "Slide", 3, 1, "Topic", 0.9f, $"Delivered chunk {deliveredId}")];
+        };
+        var llm = new FakeLlmClient
+        {
+            JsonResponses =
+            {
+                facetPlanJson,
+                """{"score":50,"summary":"Evidence budget reached.","questionFindings":[]}"""
+            }
+        };
+        var evaluator = new CurriculumRagEvaluator(
+            sql,
+            vectorIndex,
+            new FakeEmbeddingClient(),
+            llm,
+            new TextChunker(),
+            new DocumentTextExtractor(llm, new RagOptions()),
+            new FakeWebHostEnvironment(),
+            NullLogger<CurriculumRagEvaluator>.Instance);
+
+        var result = await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
+
+        var exam = Assert.Single(result.Findings!.ExamReadiness);
+        Assert.True(result.IsPartial);
+        Assert.True(exam.IsPartial);
+        Assert.Equal(9, exam.UncoveredParts.Count);
+        Assert.Contains(exam.UncoveredParts, part =>
+            part.PartId == "part-41" &&
+            part.Reason.Contains("facet search limit", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(
+            8,
+            exam.UncoveredParts.Count(part =>
+                part.Reason.Contains("evidence limit", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(82, vectorIndex.SearchCalls.Count);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_ExamReadiness_EmbedsQuestionImagesWithoutVisionCalls()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"gcaimp-exam-query-{Guid.NewGuid():N}");
+        var sourcePath = Path.Combine(root, "uploads", "materials", "CSEN501", "exam.pptx");
+        Directory.CreateDirectory(Path.GetDirectoryName(sourcePath)!);
+
+        try
+        {
+            await using (var stream = File.Create(sourcePath))
+            {
+                DocumentTextExtractorTests.BuildSamplePptx(stream, "1. Explain this ER diagram.");
+            }
+
+            var sql = new FakeSqlExecutor();
+            sql.SetupQuery(q => q.Contains("FROM dbo.Course WHERE"), [
+                new Dictionary<string, object?> { ["CourseCode"] = "CSEN501", ["Title"] = "Databases", ["Description"] = "DB Systems" }
+            ]);
+            sql.SetupQuery(q => q.Contains("FROM dbo.Course_Material"), [
+                new Dictionary<string, object?>
+                {
+                    ["MaterialID"] = 20,
+                    ["Category"] = "Exam",
+                    ["Title"] = "Image Exam",
+                    ["LectureNumber"] = 6,
+                    ["FilePath"] = "/uploads/materials/CSEN501/exam.pptx",
+                    ["ExtractedOutlineJson"] = "[]"
+                }
+            ]);
+            sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+                new Dictionary<string, object?> { ["TextContent"] = "1. Explain this ER diagram.", ["PageOrSlideNo"] = 1 }
+            ]);
+            sql.SetupQuery(q => q.Contains("INSERT INTO dbo.Curriculum_Evaluation"), [
+                new Dictionary<string, object?>
+                {
+                    ["EvaluationID"] = 79,
+                    ["CreatedAt"] = new DateTime(2026, 12, 12, 12, 0, 0)
+                }
+            ]);
+
+            var llm = new FakeLlmClient
+            {
+                JsonResponses =
+                {
+                    """{"questions":[{"questionNumber":1,"dependsOnQuestionNumbers":[],"facets":[{"partId":"main","searchQuery":"Explain the ER diagram"}]}]}""",
+                    """{"score":50,"summary":"Image query test.","questionFindings":[]}"""
+                }
+            };
+            var embedding = new FakeEmbeddingClient { SupportsMultimodal = true };
+            var environment = new FakeWebHostEnvironment { WebRootPath = root, ContentRootPath = root };
+            var evaluator = new CurriculumRagEvaluator(
+                sql,
+                new FakeVectorIndexService(),
+                embedding,
+                llm,
+                new TextChunker(),
+                new DocumentTextExtractor(llm, new RagOptions()),
+                environment,
+                NullLogger<CurriculumRagEvaluator>.Instance);
+
+            await evaluator.EvaluateAsync("CSEN501", 5, new RunEvaluationRequest("ExamReadiness"));
+
+            Assert.Equal(2, embedding.QueryInputs.Count);
+            Assert.All(embedding.QueryInputs, input => Assert.NotEmpty(input.Images ?? []));
+            Assert.Equal(0, llm.VisionCallCount);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }
 
@@ -402,9 +765,11 @@ public sealed class VectorSyncOutboxServiceTests
     {
         var sql = new FakeSqlExecutor();
         var vectorIndex = new FakeVectorIndexService();
+        var fakeEmbedding = new FakeEmbeddingClient();
         var payload = JsonSerializer.Serialize(new OutboxUpsertPayload(
-            "gemini-embedding-001",
-            [new OutboxChunkVector(501, 2, 1, "Intro", "Slide", [0.1f, 0.2f])]),
+            fakeEmbedding.ModelName,
+            [new OutboxChunkVector(501, 2, 1, "Intro", "Slide", [0.1f, 0.2f])],
+            fakeEmbedding.ModelIdentity),
             new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
         sql.SetupQuery(q => q.Contains("FROM dbo.Vector_Sync_Outbox"), [
@@ -437,7 +802,7 @@ public sealed class VectorSyncOutboxServiceTests
         ]);
 
         var service = new VectorSyncOutboxService(
-            sql, vectorIndex, new FakeEmbeddingClient(), NullLogger<VectorSyncOutboxService>.Instance);
+            sql, vectorIndex, fakeEmbedding, NullLogger<VectorSyncOutboxService>.Instance);
 
         var processed = await service.ProcessPendingAsync();
 
@@ -465,84 +830,272 @@ public sealed class VectorSyncOutboxServiceTests
         Assert.Equal(0, failedRunCount);
         Assert.Contains(sql.ExecutedCommands, c => c.Contains("SET Status = 'Failed'") && c.Contains("RetryCount = RetryCount + 1"));
     }
-}
 
-public sealed class QdrantLiveIntegrationTests
-{
     [Fact]
-    public async Task QdrantVectorIndexService_LiveUpsertFilteredSearchAndDelete_WhenQdrantRunning()
+    public async Task ProcessPendingAsync_ReembedsOutboxPayloadFromDifferentModelIdentity()
     {
-        if (!string.Equals(Environment.GetEnvironmentVariable("QDRANT_RUN_LIVE"), "true", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        var prefix = $"gt_{Guid.NewGuid():N}"[..12];
-        var options = new RagOptions
-        {
-            QdrantHost = "localhost",
-            QdrantPort = 6334,
-            QdrantCollectionPrefix = prefix
-        };
-
         var sql = new FakeSqlExecutor();
-        sql.SetupQuery(q => q.Contains("FROM dbo.Material_Chunk"), [
+        var vectorIndex = new FakeVectorIndexService();
+        var fakeEmbedding = new FakeEmbeddingClient();
+        var stalePayload = JsonSerializer.Serialize(new OutboxUpsertPayload(
+            fakeEmbedding.ModelName,
+            [new OutboxChunkVector(501, 2, 1, "Intro", "Slide", [0.1f, 0.2f])],
+            "previous-model-identity"),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        sql.SetupQuery(query => query.Contains("FROM dbo.Vector_Sync_Outbox", StringComparison.Ordinal), [
             new Dictionary<string, object?>
             {
-                ["ChunkID"] = 1001L,
-                ["MaterialID"] = 101,
+                ["OutboxID"] = 1L,
+                ["MaterialID"] = 10,
                 ["CourseCode"] = "CSEN501",
+                ["Action"] = "Upsert",
+                ["PayloadJson"] = stalePayload,
+                ["RetryCount"] = 0
+            }
+        ]);
+        sql.SetupQuery(query => query.Contains("FROM dbo.Course_Material", StringComparison.Ordinal), [
+            new Dictionary<string, object?>
+            {
+                ["MaterialID"] = 10,
                 ["Category"] = "Slide",
-                ["LectureNumber"] = 3,
-                ["PageOrSlideNo"] = 2,
-                ["SectionTitle"] = "3NF",
-                ["TextContent"] = "Third Normal Form eliminates transitive dependencies."
+                ["LectureNumber"] = 2
+            }
+        ]);
+        sql.SetupQuery(query => query.Contains("FROM dbo.Material_Chunk", StringComparison.Ordinal), [
+            new Dictionary<string, object?>
+            {
+                ["ChunkID"] = 501,
+                ["PageOrSlideNo"] = 1,
+                ["SectionTitle"] = "Intro",
+                ["TextContent"] = "Current material text."
             }
         ]);
 
-        using var service = new QdrantVectorIndexService(options, sql);
+        var service = new VectorSyncOutboxService(
+            sql, vectorIndex, fakeEmbedding, NullLogger<VectorSyncOutboxService>.Instance);
+        var processed = await service.ProcessPendingAsync();
+
+        Assert.Equal(1, processed);
+        Assert.Equal([0.5f, 0.5f, 0.5f], vectorIndex.UpsertedChunks.Single().Vector);
+        Assert.Contains(sql.ExecutedCommands, command =>
+            command.Contains("UPDATE dbo.Material_Chunk", StringComparison.Ordinal));
+    }
+}
+
+public sealed class SqlServerVectorIndexServiceTests
+{
+    [Fact]
+    public async Task UpsertChunksAsync_UsesFloat16ForDefault3072DimensionEmbedding()
+    {
+        var sql = new FakeSqlExecutor();
+        var service = new SqlServerVectorIndexService(new RagOptions(), sql);
         await service.UpsertChunksAsync([
-            new IndexedChunkPoint(1001, 101, "CSEN501", "Slide", 3, 2, "3NF", [1f, 0f, 0f, 0f]),
-            new IndexedChunkPoint(1002, 102, "CSEN501", "Slide", 9, 1, "BCNF", [0.99f, 0.1f, 0f, 0f])
+            new IndexedChunkPoint(1001, 101, "CSEN501", "Slide", 3, 2, "3NF", new float[3072])
         ]);
 
-        // Filter lectureNumber <= 6 must return only Lecture 3 (ChunkID 1001), never Lecture 9 (ChunkID 1002).
+        Assert.Contains(sql.ExecutedCommands, command =>
+            command.Contains("VECTOR(3072, float16)", StringComparison.Ordinal));
+        Assert.Contains(sql.ExecutedCommands, command =>
+            command.Contains("MERGE dbo.[RagVector_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UpsertChunksAsync_RejectsVectorsOverSqlServerFloat16Limit()
+    {
+        var service = new SqlServerVectorIndexService(new RagOptions(), new FakeSqlExecutor());
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.UpsertChunksAsync([
+                new IndexedChunkPoint(1, 1, "CSEN501", "Slide", 1, null, null, new float[3997])
+            ]));
+
+        Assert.Contains("1-3996", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpsertChunksAsync_RejectsMixedDimensionsInOneBatch()
+    {
+        var service = new SqlServerVectorIndexService(new RagOptions(), new FakeSqlExecutor());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.UpsertChunksAsync([
+                new IndexedChunkPoint(1, 1, "CSEN501", "Slide", 1, null, null, [1f, 0f]),
+                new IndexedChunkPoint(2, 1, "CSEN501", "Slide", 1, null, null, [1f, 0f, 0f])
+            ]));
+    }
+
+    [Fact]
+    public async Task UpsertChunksAsync_UsesModelScopedTables()
+    {
+        var optionsA = new RagOptions
+        {
+            Embedding = new ProviderEndpointOptions("https://api-a.example/v1", "key-a", "embed-model")
+        };
+        var optionsB = new RagOptions
+        {
+            Embedding = new ProviderEndpointOptions("https://api-b.example/v1", "key-b", "embed-model")
+        };
+        var sqlA = new FakeSqlExecutor();
+        var sqlB = new FakeSqlExecutor();
+        var point = new IndexedChunkPoint(1, 1, "CSEN501", "Slide", 1, null, null, [1f, 0f]);
+
+        await new SqlServerVectorIndexService(optionsA, sqlA).UpsertChunksAsync([point]);
+        await new SqlServerVectorIndexService(optionsB, sqlB).UpsertChunksAsync([point]);
+
+        var tableA = $"RagVector_{EmbeddingModelIdentity.Create(optionsA.Embedding)}_2";
+        var tableB = $"RagVector_{EmbeddingModelIdentity.Create(optionsB.Embedding)}_2";
+        Assert.NotEqual(tableA, tableB);
+        Assert.Contains(sqlA.ExecutedCommands, command => command.Contains(tableA, StringComparison.Ordinal));
+        Assert.Contains(sqlB.ExecutedCommands, command => command.Contains(tableB, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SearchAsync_UsesExactDistanceBelowHybridThresholdAndHydratesText()
+    {
+        var options = new RagOptions();
+        var modelHash = EmbeddingModelIdentity.Create(options.Embedding);
+        var storeName = $"RagVector_{modelHash}_3";
+        var sql = new FakeSqlExecutor { ScalarResultProvider = _ => 2L };
+        sql.SetupQuery(query => query.Contains("FROM dbo.Vector_Index_Registry", StringComparison.Ordinal), [
+            RegistryRow(modelHash, 3, "float32", storeName)
+        ]);
+        sql.SetupQuery(query => query.Contains("VECTOR_DISTANCE", StringComparison.Ordinal), [
+            new Dictionary<string, object?> { ["ChunkID"] = 1001, ["Score"] = 0.92f }
+        ]);
+        sql.SetupQuery(query => query.Contains("FROM dbo.Material_Chunk", StringComparison.Ordinal), [
+            MaterialChunkRow(1001, 101, "CSEN501", "Slide", 3, 2, "3NF",
+                "Third Normal Form eliminates transitive dependencies.")
+        ]);
+
+        var service = new SqlServerVectorIndexService(options, sql);
         var hits = await service.SearchAsync(
             "CSEN501",
-            [1f, 0f, 0f, 0f],
+            [1f, 0f, 0f],
             [MaterialCategories.Slide],
-            maxLectureNumber: 6,
-            limit: 5);
+            maxLectureNumber: 6);
 
         var hit = Assert.Single(hits);
-        Assert.Equal(1001L, hit.ChunkId);
-        Assert.Equal(3, hit.LectureNumber);
-
-        // Delete material 101 and confirm SearchAsync returns empty.
-        await service.DeleteByMaterialAsync(101);
-        var afterDelete = await service.SearchAsync(
-            "CSEN501",
-            [1f, 0f, 0f, 0f],
-            [MaterialCategories.Slide],
-            maxLectureNumber: 6,
-            limit: 5);
-        Assert.Empty(afterDelete);
-
-        // Cleanup test collection
-        using var client = new Qdrant.Client.QdrantClient("localhost", 6334, https: false);
-        await client.DeleteCollectionAsync(service.GetCollectionName(4));
+        Assert.Equal(1001, hit.ChunkId);
+        Assert.Equal(0.92f, hit.Score);
+        Assert.Contains(sql.QueryCommands, query => query.Contains("VECTOR_DISTANCE", StringComparison.Ordinal));
+        Assert.Contains(sql.QueryCommands, query =>
+            query.Contains("LectureNumber <= @MaxLectureNumber", StringComparison.Ordinal));
+        Assert.Equal("Third Normal Form eliminates transitive dependencies.", hit.TextContent);
     }
+
+    [Fact]
+    public async Task SearchAsync_UsesDiskAnnAboveHybridThreshold()
+    {
+        var options = new RagOptions();
+        var modelHash = EmbeddingModelIdentity.Create(options.Embedding);
+        var storeName = $"RagVector_{modelHash}_3";
+        var sql = new FakeSqlExecutor { ScalarResultProvider = _ => 50_001L };
+        sql.SetupQuery(query => query.Contains("FROM dbo.Vector_Index_Registry", StringComparison.Ordinal), [
+            RegistryRow(modelHash, 3, "float32", storeName)
+        ]);
+        sql.SetupQuery(query => query.Contains("FROM VECTOR_SEARCH", StringComparison.Ordinal), [
+            new Dictionary<string, object?> { ["ChunkID"] = 1001, ["Score"] = 0.92f }
+        ]);
+        sql.SetupQuery(query => query.Contains("FROM dbo.Material_Chunk", StringComparison.Ordinal), [
+            MaterialChunkRow(1001, 101, "CSEN501", "Slide", 3, 2, "3NF", "Text.")
+        ]);
+
+        var service = new SqlServerVectorIndexService(options, sql);
+        var hits = await service.SearchAsync("CSEN501", [1f, 0f, 0f], [MaterialCategories.Slide]);
+
+        Assert.Single(hits);
+        Assert.Contains(sql.QueryCommands, query =>
+            query.Contains("WITH APPROXIMATE", StringComparison.Ordinal) &&
+            query.Contains("VECTOR_SEARCH", StringComparison.Ordinal));
+        Assert.Contains(sql.ExecutedCommands, command =>
+            command.Contains("CREATE VECTOR INDEX", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DeleteByMaterialAsync_RemovesRowsFromEveryRegisteredModelStore()
+    {
+        var currentHash = EmbeddingModelIdentity.Create(new RagOptions().Embedding);
+        var previousHash = new string('a', 64);
+        var currentStore = $"RagVector_{currentHash}_3";
+        var previousStore = $"RagVector_{previousHash}_2";
+        var sql = new FakeSqlExecutor();
+        sql.SetupQuery(query => query.Contains("FROM dbo.Vector_Index_Registry", StringComparison.Ordinal), [
+            RegistryRow(currentHash, 3, "float32", currentStore),
+            RegistryRow(previousHash, 2, "float32", previousStore)
+        ]);
+
+        await new SqlServerVectorIndexService(new RagOptions(), sql).DeleteByMaterialAsync(101);
+
+        var deleteCommands = sql.ExecutedCommands
+            .Where(command => command.StartsWith("DELETE FROM dbo.[RagVector_", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, deleteCommands.Count);
+        Assert.Contains(deleteCommands, command => command.Contains(currentStore, StringComparison.Ordinal));
+        Assert.Contains(deleteCommands, command => command.Contains(previousStore, StringComparison.Ordinal));
+    }
+
+    private static Dictionary<string, object?> RegistryRow(
+        string modelHash,
+        int dimensions,
+        string baseType,
+        string tableName) =>
+        new()
+        {
+            ["ModelIdentityHash"] = modelHash,
+            ["Dimensions"] = dimensions,
+            ["VectorBaseType"] = baseType,
+            ["VectorTableName"] = tableName
+        };
+
+    private static Dictionary<string, object?> MaterialChunkRow(
+        int chunkId,
+        int materialId,
+        string courseCode,
+        string category,
+        int lectureNumber,
+        int pageOrSlideNo,
+        string sectionTitle,
+        string textContent) =>
+        new()
+        {
+            ["ChunkID"] = chunkId,
+            ["MaterialID"] = materialId,
+            ["CourseCode"] = courseCode,
+            ["Category"] = category,
+            ["LectureNumber"] = lectureNumber,
+            ["PageOrSlideNo"] = pageOrSlideNo,
+            ["SectionTitle"] = sectionTitle,
+            ["TextContent"] = textContent
+        };
+}
+
+internal sealed class FakeWebHostEnvironment : IWebHostEnvironment
+{
+    public string ApplicationName { get; set; } = nameof(FakeWebHostEnvironment);
+    public string EnvironmentName { get; set; } = "Testing";
+    public string ContentRootPath { get; set; } = Path.GetTempPath();
+    public string WebRootPath { get; set; } = Path.GetTempPath();
+    public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
 }
 
 internal sealed class FakeLlmClient : ILlmClient
 {
     public string VisionDescription { get; set; } = string.Empty;
     public string JsonResponse { get; set; } = "{}";
+    public List<string> JsonResponses { get; } = [];
+    public List<(string SystemPrompt, string UserPrompt)> JsonCalls { get; } = [];
     public int VisionCallCount { get; private set; }
+    private int _jsonResponseIndex;
 
     public Task<T> CompleteJsonAsync<T>(string systemPrompt, string userPrompt, CancellationToken cancellationToken = default)
     {
-        var result = JsonSerializer.Deserialize<T>(JsonResponse, new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        JsonCalls.Add((systemPrompt, userPrompt));
+        var response = _jsonResponseIndex < JsonResponses.Count
+            ? JsonResponses[_jsonResponseIndex++]
+            : JsonResponse;
+        var result = JsonSerializer.Deserialize<T>(response, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
             PropertyNameCaseInsensitive = true
         });
@@ -559,12 +1112,26 @@ internal sealed class FakeLlmClient : ILlmClient
 internal sealed class FakeEmbeddingClient : IEmbeddingClient
 {
     public string ModelName => "fake-embed-3";
+    public string ModelIdentity => "fake-model-identity";
+    public bool SupportsMultimodal { get; set; }
+    public List<string> Inputs { get; } = [];
+    public List<EmbeddingInput> QueryInputs { get; } = [];
 
     public Task<IReadOnlyList<float[]>> EmbedBatchAsync(IReadOnlyList<string> inputs, CancellationToken cancellationToken = default)
     {
+        Inputs.AddRange(inputs);
         IReadOnlyList<float[]> vectors = inputs.Select(_ => new[] { 0.5f, 0.5f, 0.5f }).ToList();
         return Task.FromResult(vectors);
     }
+
+    public Task<IReadOnlyList<float[]>> EmbedQueriesAsync(IReadOnlyList<EmbeddingInput> inputs, CancellationToken cancellationToken = default)
+    {
+        QueryInputs.AddRange(inputs);
+        return EmbedBatchAsync(inputs.Select(input => input.Text).ToList(), cancellationToken);
+    }
+
+    public Task<IReadOnlyList<float[]>> EmbedDocumentsAsync(IReadOnlyList<EmbeddingInput> inputs, CancellationToken cancellationToken = default) =>
+        EmbedBatchAsync(inputs.Select(input => input.Text).ToList(), cancellationToken);
 }
 
 internal sealed class FakeVectorIndexService : IVectorIndexService
@@ -572,8 +1139,9 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
     public List<IndexedChunkPoint> UpsertedChunks { get; } = [];
     public List<int> DeletedMaterials { get; } = [];
     public List<VectorSearchHit> HitsToReturn { get; } = [];
-    public List<(string CourseCode, IReadOnlyCollection<string> Categories, int? MaxLectureNumber)> SearchCalls { get; } = [];
+    public List<(string CourseCode, IReadOnlyCollection<string> Categories, int? MaxLectureNumber, int Limit)> SearchCalls { get; } = [];
     public bool ThrowOnDelete { get; set; }
+    public Func<float[], IReadOnlyCollection<string>, int?, IReadOnlyList<VectorSearchHit>>? SearchResultsProvider { get; set; }
 
     public Task UpsertChunksAsync(IReadOnlyList<IndexedChunkPoint> chunks, CancellationToken cancellationToken = default)
     {
@@ -589,7 +1157,13 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
         int limit = 8,
         CancellationToken cancellationToken = default)
     {
-        SearchCalls.Add((courseCode, categories, maxLectureNumber));
+        SearchCalls.Add((courseCode, categories, maxLectureNumber, limit));
+        if (SearchResultsProvider is not null)
+        {
+            return Task.FromResult<IReadOnlyList<VectorSearchHit>>(
+                SearchResultsProvider(queryVector, categories, maxLectureNumber).Take(limit).ToList());
+        }
+
         var filtered = HitsToReturn
             .Where(h => string.Equals(h.CourseCode, courseCode, StringComparison.OrdinalIgnoreCase))
             .Where(h => categories.Contains(h.Category))
@@ -603,7 +1177,7 @@ internal sealed class FakeVectorIndexService : IVectorIndexService
     {
         if (ThrowOnDelete)
         {
-            throw new InvalidOperationException("Qdrant unavailable");
+            throw new InvalidOperationException("SQL vector index unavailable");
         }
 
         DeletedMaterials.Add(materialId);
@@ -615,6 +1189,8 @@ internal sealed class FakeSqlExecutor : ISqlExecutor
 {
     private readonly List<(Func<string, bool> Predicate, IReadOnlyList<Dictionary<string, object?>> Rows)> _queries = [];
     public List<string> ExecutedCommands { get; } = [];
+    public List<string> QueryCommands { get; } = [];
+    public Func<string, object?>? ScalarResultProvider { get; set; }
 
     public void SetupQuery(Func<string, bool> predicate, IReadOnlyList<Dictionary<string, object?>> rows) =>
         _queries.Add((predicate, rows));
@@ -625,6 +1201,7 @@ internal sealed class FakeSqlExecutor : ISqlExecutor
         CommandType commandType = CommandType.Text,
         CancellationToken cancellationToken = default)
     {
+        QueryCommands.Add(sql);
         foreach (var (predicate, rows) in _queries.AsEnumerable().Reverse())
         {
             if (predicate(sql))
@@ -657,8 +1234,17 @@ internal sealed class FakeSqlExecutor : ISqlExecutor
         string sql,
         IEnumerable<SqlParameter>? parameters = null,
         CommandType commandType = CommandType.Text,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult<T?>(default);
+        CancellationToken cancellationToken = default)
+    {
+        var result = ScalarResultProvider?.Invoke(sql);
+        if (result is null)
+        {
+            return Task.FromResult<T?>(default);
+        }
+
+        var targetType = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        return Task.FromResult((T?)Convert.ChangeType(result, targetType));
+    }
 
     public Task<T> ExecuteInTransactionAsync<T>(
         Func<ISqlExecutor, CancellationToken, Task<T>> work,

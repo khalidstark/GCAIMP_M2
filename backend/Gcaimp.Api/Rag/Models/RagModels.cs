@@ -38,12 +38,18 @@ public sealed record ExtractedSegment(
     string Text,
     IReadOnlyList<ExtractedImage> Images);
 
+public sealed record EmbeddingInput(
+    string Text,
+    string? Title = null,
+    IReadOnlyList<ExtractedImage>? Images = null);
+
 public sealed record TextChunk(
     int ChunkIndex,
     int? PageOrSlideNo,
     string? SectionTitle,
     string TextContent,
-    int TokenEstimate);
+    int TokenEstimate,
+    IReadOnlyList<ExtractedImage>? Images = null);
 
 public sealed record TopicOutlineItem(
     int PageOrSlideNo,
@@ -73,7 +79,8 @@ public sealed record VectorSearchHit(
 
 public sealed record OutboxUpsertPayload(
     string EmbeddingModel,
-    IReadOnlyList<OutboxChunkVector> Chunks);
+    IReadOnlyList<OutboxChunkVector> Chunks,
+    string? EmbeddingModelIdentity = null);
 
 public sealed record OutboxChunkVector(
     long ChunkId,
@@ -155,7 +162,16 @@ public sealed record ExamReadinessResult(
     int UpToLectureNumber,
     decimal Score,
     string Summary,
-    IReadOnlyList<ExamQuestionFinding> QuestionFindings);
+    IReadOnlyList<ExamQuestionFinding> QuestionFindings,
+    bool IsPartial = false)
+{
+    public IReadOnlyList<UncoveredExamPart> UncoveredParts { get; init; } = [];
+}
+
+public sealed record UncoveredExamPart(
+    int QuestionNumber,
+    string PartId,
+    string Reason);
 
 public sealed record FullEvaluationFindings(
     SlidesAndOrderingResult? SlidesAndOrdering,
@@ -171,7 +187,10 @@ public sealed record CurriculumEvaluationDto(
     decimal? OverallScore,
     string? Summary,
     FullEvaluationFindings? Findings,
-    DateTime CreatedAt);
+    DateTime CreatedAt)
+{
+    public bool IsPartial => Findings?.ExamReadiness.Any(exam => exam.IsPartial) == true;
+}
 
 public sealed record RunEvaluationRequest(
     [Required] string EvaluationType,

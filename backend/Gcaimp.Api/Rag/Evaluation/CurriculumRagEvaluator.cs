@@ -6,6 +6,8 @@ using Gcaimp.Api.Rag.Clients;
 using Gcaimp.Api.Rag.Ingestion;
 using Gcaimp.Api.Rag.Models;
 using Gcaimp.Api.Rag.VectorStore;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Data.SqlClient;
 
 namespace Gcaimp.Api.Rag.Evaluation;
@@ -15,12 +17,58 @@ public sealed class CurriculumRagEvaluator(
     IVectorIndexService vectorIndex,
     IEmbeddingClient embeddingClient,
     ILlmClient llmClient,
-    TextChunker chunker)
+    TextChunker chunker,
+    DocumentTextExtractor documentTextExtractor,
+    IWebHostEnvironment environment,
+    ILogger<CurriculumRagEvaluator> logger)
 {
+    private const int MaxFacetQueriesPerExam = 40;
+    private const int MaxEvidenceChunksPerExam = 64;
+    private const int DeliveredCandidatesPerQuery = 3;
+    private const int TextbookCandidatesPerQuery = 2;
+    private const int ReciprocalRankFusionConstant = 60;
+    private const string DeliveredEvidenceSource = "Delivered";
+    private const string TextbookEvidenceSource = "Textbook";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true
     };
+
+    private sealed record ExamRetrievalQuery(
+        int QuestionNumber,
+        string? PartId,
+        string SearchText,
+        IReadOnlyList<ExtractedImage> Images);
+
+    private sealed record ExamSearchCandidate(
+        int QuestionNumber,
+        string? PartId,
+        int QueryIndex,
+        string Source,
+        int Rank,
+        VectorSearchHit Hit);
+
+    private sealed record FacetEvidenceKey(string PartId, string Source);
+
+    private sealed record FusedExamEvidence(
+        VectorSearchHit Hit,
+        double RrfScore,
+        IReadOnlySet<FacetEvidenceKey> FacetSources);
+
+    private sealed record RequiredFacetEvidence(
+        FacetEvidenceKey Key,
+        FusedExamEvidence Evidence);
+
+    private sealed class ExamQuestionEvidencePlan(int questionNumber, int evidenceLimit)
+    {
+        public int QuestionNumber { get; } = questionNumber;
+        public int EvidenceLimit { get; } = evidenceLimit;
+        public List<RequiredFacetEvidence> RequiredEvidence { get; } = [];
+        public List<FusedExamEvidence> RankedCandidates { get; } = [];
+        public List<FusedExamEvidence> SelectedEvidence { get; } = [];
+        public HashSet<long> SelectedChunkIds { get; } = [];
+    }
 
     public async Task<CurriculumEvaluationDto> EvaluateAsync(
         string courseCode,
@@ -194,7 +242,9 @@ public sealed class CurriculumRagEvaluator(
             queryTexts.Add($"{courseCode} {courseTitle} curriculum syllabus topics");
         }
 
-        var queryVectors = await embeddingClient.EmbedBatchAsync(queryTexts, cancellationToken);
+        var queryVectors = await embeddingClient.EmbedQueriesAsync(
+            queryTexts.Select(text => new EmbeddingInput(text)).ToList(),
+            cancellationToken);
         var retrievedByChunkId = new Dictionary<long, VectorSearchHit>();
 
         foreach (var vector in queryVectors)
@@ -366,7 +416,7 @@ public sealed class CurriculumRagEvaluator(
     {
         var examChunkRows = await sqlExecutor.QueryAsync(
             """
-            SELECT TextContent
+            SELECT TextContent, PageOrSlideNo
             FROM dbo.Material_Chunk
             WHERE MaterialID = @MaterialID
             ORDER BY ChunkIndex ASC
@@ -388,70 +438,301 @@ public sealed class CurriculumRagEvaluator(
                 []);
         }
 
-        var questionVectors = await embeddingClient.EmbedBatchAsync(
-            questions.Select(q => q.QuestionText).ToList(),
+        var questionImages = await LoadExamQuestionImagesAsync(
+            exam,
+            questions.Select(question => question.QuestionNumber).ToList(),
             cancellationToken);
+        var questionInputs = questions
+            .Select(question => new ExamQuestionInput(question.QuestionNumber, question.QuestionText))
+            .ToList();
+        var facetPlan = await new ExamQuestionFacetPlanner(llmClient).PlanAsync(questionInputs, cancellationToken);
+        var questionPlanList = facetPlan.Questions!;
+        var questionPlans = questionPlanList.ToDictionary(plan => plan.QuestionNumber);
+        var questionTexts = questionInputs.ToDictionary(question => question.QuestionNumber, question => question.QuestionText);
+        var allFacets = questionPlanList
+            .SelectMany(plan => plan.Facets!.Select(facet => (plan.QuestionNumber, Facet: facet)))
+            .ToList();
+        var searchedFacets = allFacets.Take(MaxFacetQueriesPerExam).ToList();
+        var uncoveredParts = allFacets
+            .Skip(MaxFacetQueriesPerExam)
+            .Select(item => new UncoveredExamPart(
+                item.QuestionNumber,
+                item.Facet.PartId!,
+                $"Facet search limit of {MaxFacetQueriesPerExam} per exam was reached."))
+            .ToList();
+        var searchedFacetsByQuestion = searchedFacets
+            .GroupBy(item => item.QuestionNumber)
+            .ToDictionary(group => group.Key, group => group.Select(item => item.Facet).ToList());
+
+        var retrievalQueries = new List<ExamRetrievalQuery>(questions.Count + searchedFacets.Count);
+        foreach (var question in questionInputs)
+        {
+            var plan = questionPlans[question.QuestionNumber];
+            var questionImagesForQuery = CollectQuestionImages(
+                question.QuestionNumber,
+                plan.DependsOnQuestionNumbers!,
+                questionImages);
+            retrievalQueries.Add(new ExamRetrievalQuery(
+                question.QuestionNumber,
+                null,
+                BuildQueryWithDependencies(question.QuestionText, plan.DependsOnQuestionNumbers!, questionTexts),
+                questionImagesForQuery));
+
+            if (searchedFacetsByQuestion.TryGetValue(question.QuestionNumber, out var facets))
+            {
+                foreach (var facet in facets)
+                {
+                    retrievalQueries.Add(new ExamRetrievalQuery(
+                        question.QuestionNumber,
+                        facet.PartId,
+                        BuildQueryWithDependencies(facet.SearchQuery!, plan.DependsOnQuestionNumbers!, questionTexts),
+                        questionImagesForQuery));
+                }
+            }
+        }
+
+        var queryVectors = await embeddingClient.EmbedQueriesAsync(
+            retrievalQueries.Select(query => new EmbeddingInput(query.SearchText, Images: query.Images)).ToList(),
+            cancellationToken);
+        if (queryVectors.Count != retrievalQueries.Count)
+        {
+            throw new InvalidOperationException(
+                $"Embedding client returned {queryVectors.Count} vectors for {retrievalQueries.Count} exam retrieval queries.");
+        }
+
+        var searchCandidates = new List<ExamSearchCandidate>();
+        for (var queryIndex = 0; queryIndex < retrievalQueries.Count; queryIndex++)
+        {
+            var query = retrievalQueries[queryIndex];
+            var deliveredHits = await vectorIndex.SearchAsync(
+                courseCode,
+                queryVectors[queryIndex],
+                [MaterialCategories.Slide, MaterialCategories.Assignment],
+                maxLectureNumber: exam.LectureNumber,
+                limit: DeliveredCandidatesPerQuery,
+                cancellationToken);
+            AddSearchCandidates(
+                searchCandidates,
+                query,
+                queryIndex,
+                DeliveredEvidenceSource,
+                deliveredHits);
+
+            var textbookHits = await vectorIndex.SearchAsync(
+                courseCode,
+                queryVectors[queryIndex],
+                [MaterialCategories.Textbook],
+                maxLectureNumber: null,
+                limit: TextbookCandidatesPerQuery,
+                cancellationToken);
+            AddSearchCandidates(
+                searchCandidates,
+                query,
+                queryIndex,
+                TextbookEvidenceSource,
+                textbookHits);
+        }
+
+        var evidencePlans = new List<ExamQuestionEvidencePlan>(questions.Count);
+        foreach (var question in questions)
+        {
+            var questionNumber = question.QuestionNumber;
+            var searchedFacetsForQuestion = searchedFacetsByQuestion.GetValueOrDefault(questionNumber) ?? [];
+            var evidenceLimit = Math.Max(12, searchedFacetsForQuestion.Count * 2);
+            var evidencePlan = new ExamQuestionEvidencePlan(questionNumber, evidenceLimit);
+            var questionCandidates = searchCandidates
+                .Where(candidate => candidate.QuestionNumber == questionNumber)
+                .ToList();
+            var fusedEvidence = FuseSearchCandidates(questionCandidates);
+            var fusedByChunkId = fusedEvidence.ToDictionary(item => item.Hit.ChunkId);
+
+            foreach (var facet in searchedFacetsForQuestion)
+            {
+                foreach (var source in new[] { DeliveredEvidenceSource, TextbookEvidenceSource })
+                {
+                    var bestCandidate = questionCandidates
+                        .Where(candidate =>
+                            string.Equals(candidate.PartId, facet.PartId, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(candidate.Source, source, StringComparison.Ordinal))
+                        .OrderBy(candidate => candidate.Rank)
+                        .FirstOrDefault();
+                    if (bestCandidate is not null)
+                    {
+                        var key = new FacetEvidenceKey(facet.PartId!, source);
+                        evidencePlan.RequiredEvidence.Add(
+                            new RequiredFacetEvidence(key, fusedByChunkId[bestCandidate.Hit.ChunkId]));
+                    }
+                }
+            }
+
+            evidencePlan.RankedCandidates.AddRange(
+                fusedEvidence.OrderByDescending(item => item.RrfScore)
+                    .ThenByDescending(item => item.Hit.Score)
+                    .ThenBy(item => item.Hit.ChunkId));
+            evidencePlans.Add(evidencePlan);
+        }
+
+        var evidenceCount = 0;
+        var maxRequiredCount = evidencePlans.Count == 0 ? 0 : evidencePlans.Max(plan => plan.RequiredEvidence.Count);
+        for (var reservationIndex = 0; reservationIndex < maxRequiredCount; reservationIndex++)
+        {
+            foreach (var plan in evidencePlans)
+            {
+                if (reservationIndex >= plan.RequiredEvidence.Count)
+                {
+                    continue;
+                }
+
+                var required = plan.RequiredEvidence[reservationIndex].Evidence;
+                if (plan.SelectedChunkIds.Contains(required.Hit.ChunkId) ||
+                    evidenceCount >= MaxEvidenceChunksPerExam)
+                {
+                    continue;
+                }
+
+                plan.SelectedChunkIds.Add(required.Hit.ChunkId);
+                plan.SelectedEvidence.Add(required);
+                evidenceCount++;
+            }
+        }
+
+        foreach (var plan in evidencePlans)
+        {
+            foreach (var required in plan.RequiredEvidence)
+            {
+                if (!plan.SelectedChunkIds.Contains(required.Evidence.Hit.ChunkId))
+                {
+                    uncoveredParts.Add(new UncoveredExamPart(
+                        plan.QuestionNumber,
+                        required.Key.PartId,
+                        $"Exam evidence limit of {MaxEvidenceChunksPerExam} prevented including {required.Key.Source.ToLowerInvariant()} evidence."));
+                }
+            }
+        }
+
+        var addedEvidence = true;
+        while (evidenceCount < MaxEvidenceChunksPerExam && addedEvidence)
+        {
+            addedEvidence = false;
+            foreach (var plan in evidencePlans)
+            {
+                if (plan.SelectedEvidence.Count >= plan.EvidenceLimit)
+                {
+                    continue;
+                }
+
+                var next = plan.RankedCandidates.FirstOrDefault(
+                    candidate => !plan.SelectedChunkIds.Contains(candidate.Hit.ChunkId));
+                if (next is null)
+                {
+                    continue;
+                }
+
+                plan.SelectedChunkIds.Add(next.Hit.ChunkId);
+                plan.SelectedEvidence.Add(next);
+                evidenceCount++;
+                addedEvidence = true;
+                if (evidenceCount >= MaxEvidenceChunksPerExam)
+                {
+                    break;
+                }
+            }
+        }
+
+        uncoveredParts = uncoveredParts
+            .GroupBy(part => (part.QuestionNumber, part.PartId))
+            .Select(group => new UncoveredExamPart(
+                group.Key.QuestionNumber,
+                group.Key.PartId,
+                string.Join(" ", group.Select(part => part.Reason).Distinct(StringComparer.Ordinal))))
+            .ToList();
+        var allEvidenceLookup = evidencePlans
+            .SelectMany(plan => plan.SelectedEvidence)
+            .Select(item => item.Hit)
+            .DistinctBy(hit => hit.ChunkId)
+            .ToDictionary(hit => hit.ChunkId);
 
         var prompt = new StringBuilder();
         prompt.AppendLine($"Exam: {exam.Title} (MaterialID={exam.MaterialId})");
         prompt.AppendLine($"Lecture Cutoff: Covers ONLY up to Lecture {exam.LectureNumber} (slides/assignments with LectureNumber > {exam.LectureNumber} were NOT delivered before this exam).");
         prompt.AppendLine();
 
-        var allEvidenceLookup = new Dictionary<long, VectorSearchHit>();
-
-        for (var i = 0; i < questions.Count; i++)
+        foreach (var question in questionInputs)
         {
-            var (qNum, qText) = questions[i];
+            var questionNumber = question.QuestionNumber;
+            var questionPlan = questionPlans[questionNumber];
+            var searchedFacetIds = searchedFacetsByQuestion.GetValueOrDefault(questionNumber)?
+                .Select(facet => facet.PartId!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+            var selectedEvidence = evidencePlans
+                .Single(plan => plan.QuestionNumber == questionNumber)
+                .SelectedEvidence;
 
-            // Crucial scoping: only Slides & Assignments delivered up to exam.LectureNumber!
-            var deliveredHits = await vectorIndex.SearchAsync(
-                courseCode,
-                questionVectors[i],
-                [MaterialCategories.Slide, MaterialCategories.Assignment],
-                maxLectureNumber: exam.LectureNumber,
-                limit: 5,
-                cancellationToken);
-
-            var textbookHits = await vectorIndex.SearchAsync(
-                courseCode,
-                questionVectors[i],
-                [MaterialCategories.Textbook],
-                maxLectureNumber: null,
-                limit: 3,
-                cancellationToken);
-
-            prompt.AppendLine($"=== Question {qNum} ===");
-            prompt.AppendLine(qText);
-            prompt.AppendLine($"Delivered Evidence (Lectures <= {exam.LectureNumber}):");
-            if (deliveredHits.Count == 0)
+            prompt.AppendLine($"=== Question {questionNumber} ===");
+            prompt.AppendLine(question.QuestionText);
+            prompt.AppendLine(questionPlan.DependsOnQuestionNumbers is { Count: > 0 } dependencies
+                ? $"Depends on earlier questions: {string.Join(", ", dependencies)}."
+                : "No earlier-question dependency was identified.");
+            prompt.AppendLine("Search facets:");
+            foreach (var facet in questionPlan.Facets!)
             {
-                prompt.AppendLine("  (No matching slide or assignment chunks delivered up to this lecture cutoff.)");
+                var searchStatus = searchedFacetIds.Contains(facet.PartId!)
+                    ? facet.SearchQuery
+                    : $"{facet.SearchQuery} [NOT SEARCHED: exam facet-query budget exceeded]";
+                prompt.AppendLine($"  [{facet.PartId}] {searchStatus}");
             }
-            else
+
+            foreach (var part in uncoveredParts.Where(part => part.QuestionNumber == questionNumber))
             {
-                foreach (var hit in deliveredHits)
+                prompt.AppendLine($"  [Coverage incomplete: {part.PartId}] {part.Reason}");
+            }
+
+            foreach (var facet in questionPlan.Facets!.Where(facet => searchedFacetIds.Contains(facet.PartId!)))
+            {
+                var hasDelivered = selectedEvidence.Any(item =>
+                    item.FacetSources.Contains(new FacetEvidenceKey(facet.PartId!, DeliveredEvidenceSource)));
+                var hasTextbook = selectedEvidence.Any(item =>
+                    item.FacetSources.Contains(new FacetEvidenceKey(facet.PartId!, TextbookEvidenceSource)));
+                if (!hasDelivered)
                 {
-                    allEvidenceLookup[hit.ChunkId] = hit;
-                    var title = materialTitleLookup.GetValueOrDefault(hit.MaterialId, $"Material {hit.MaterialId}");
-                    prompt.AppendLine($"  [ChunkID={hit.ChunkId} | {hit.Category} | {title} | Lecture={hit.LectureNumber} | Page/Slide={hit.PageOrSlideNo?.ToString() ?? "?"} | Score={hit.Score:F3}] {hit.TextContent}");
+                    prompt.AppendLine($"  No facet-specific delivered-material result was retrieved for part {facet.PartId}.");
+                }
+
+                if (!hasTextbook)
+                {
+                    prompt.AppendLine($"  No facet-specific textbook result was retrieved for part {facet.PartId}.");
                 }
             }
 
-            prompt.AppendLine("Reference Textbook Context:");
-            foreach (var hit in textbookHits)
+            prompt.AppendLine("Retrieved evidence (cite only these exact ChunkIDs):");
+            foreach (var evidence in selectedEvidence
+                         .OrderBy(item => item.Hit.Category.Equals(MaterialCategories.Textbook, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                         .ThenByDescending(item => item.RrfScore))
             {
-                allEvidenceLookup[hit.ChunkId] = hit;
+                var hit = evidence.Hit;
                 var title = materialTitleLookup.GetValueOrDefault(hit.MaterialId, $"Material {hit.MaterialId}");
-                prompt.AppendLine($"  [ChunkID={hit.ChunkId} | Textbook | {title} | Page={hit.PageOrSlideNo?.ToString() ?? "?"} | Score={hit.Score:F3}] {hit.TextContent}");
+                var parts = evidence.FacetSources.Count == 0
+                    ? "whole-question query"
+                    : string.Join(", ", evidence.FacetSources.Select(source => source.PartId).Distinct(StringComparer.OrdinalIgnoreCase));
+                prompt.AppendLine(
+                    $"  [ChunkID={hit.ChunkId} | {hit.Category} | {title} | Lecture={hit.LectureNumber} | Page/Slide={hit.PageOrSlideNo?.ToString() ?? "?"} | Supports={parts} | Score={hit.Score:F3}] {hit.TextContent}");
             }
 
             prompt.AppendLine();
+        }
+
+        if (uncoveredParts.Count > 0)
+        {
+            prompt.AppendLine("OVERALL RETRIEVAL COVERAGE IS PARTIAL. Do not treat parts marked NOT SEARCHED or evidence omitted by a budget as proof that the curriculum lacks coverage.");
         }
 
         const string systemPrompt = """
             You are evaluating exam readiness and missing instructional pieces.
             For each exam question, judge whether it was adequately taught in the DELIVERED slides & assignments (Lectures <= cutoff).
             If a topic only appears in the Reference Textbook (or not at all in delivered slides/assignments), flag it as MissingPiece or PartiallyCovered.
+            Some question parts may depend on earlier question statements; use only the stated dependency context and do not invent answers to earlier questions.
+            If the prompt marks retrieval coverage as partial, do not treat unsearched parts or budget-omitted evidence as proof that the curriculum lacks coverage.
+            Cite only chunk IDs included in the prompt.
             Return ONLY valid JSON matching this exact schema:
             {
               "score": 0-100,
@@ -485,8 +766,186 @@ public sealed class CurriculumRagEvaluator(
             exam.LectureNumber,
             Math.Clamp(raw.Score, 0m, 100m),
             raw.Summary ?? string.Empty,
-            questionFindings);
+            questionFindings,
+            uncoveredParts.Count > 0)
+        {
+            UncoveredParts = uncoveredParts
+        };
     }
+
+    private static string BuildQueryWithDependencies(
+        string searchText,
+        IReadOnlyList<int> dependencies,
+        IReadOnlyDictionary<int, string> questionTexts)
+    {
+        if (dependencies.Count == 0)
+        {
+            return searchText;
+        }
+
+        var context = string.Join(
+            Environment.NewLine,
+            dependencies.Select(number => $"Question {number}: {questionTexts[number]}"));
+        return $"Referenced earlier-question context:{Environment.NewLine}{context}{Environment.NewLine}Current search request:{Environment.NewLine}{searchText}";
+    }
+
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<ExtractedImage>>> LoadExamQuestionImagesAsync(
+        MaterialRecord exam,
+        IReadOnlyList<int> parsedQuestionNumbers,
+        CancellationToken cancellationToken)
+    {
+        if (!embeddingClient.SupportsMultimodal || string.IsNullOrWhiteSpace(exam.FilePath))
+        {
+            return new Dictionary<int, IReadOnlyList<ExtractedImage>>();
+        }
+
+        var fullPath = ResolveMaterialFilePath(exam.FilePath);
+        if (!File.Exists(fullPath))
+        {
+            logger.LogWarning(
+                "Exam material {MaterialId} has no accessible source file; image query embeddings will be skipped.",
+                exam.MaterialId);
+            return new Dictionary<int, IReadOnlyList<ExtractedImage>>();
+        }
+
+        await using var stream = File.OpenRead(fullPath);
+        var segments = await documentTextExtractor.ExtractRawAsync(
+            stream,
+            Path.GetFileName(fullPath),
+            cancellationToken);
+
+        var imagesByQuestion = new Dictionary<int, List<ExtractedImage>>();
+        foreach (var segment in segments)
+        {
+            if (segment.Images.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var questionNumber in chunker.FindQuestionNumbers(segment.Text))
+            {
+                if (!imagesByQuestion.TryGetValue(questionNumber, out var images))
+                {
+                    images = [];
+                    imagesByQuestion.Add(questionNumber, images);
+                }
+
+                images.AddRange(segment.Images);
+            }
+        }
+
+        if (imagesByQuestion.Count == 0 && parsedQuestionNumbers.Count == 1)
+        {
+            var allImages = segments
+                .SelectMany(segment => segment.Images)
+                .GroupBy(image => image.Label, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .ToList();
+            if (allImages.Count > 0)
+            {
+                imagesByQuestion[parsedQuestionNumbers[0]] = allImages;
+            }
+        }
+
+        return imagesByQuestion.ToDictionary(
+            pair => pair.Key,
+            pair => (IReadOnlyList<ExtractedImage>)pair.Value
+                .GroupBy(image => image.Label, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .ToList());
+    }
+
+    private string ResolveMaterialFilePath(string relativePath)
+    {
+        var webRoot = environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot");
+        var rootPath = Path.GetFullPath(webRoot);
+        var relativeFilePath = relativePath
+            .TrimStart('/', '\\')
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar);
+        var fullPath = Path.GetFullPath(Path.Combine(rootPath, relativeFilePath));
+        var rootPrefix = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!fullPath.StartsWith(rootPrefix, comparison))
+        {
+            throw new InvalidOperationException(
+                $"Exam material {Path.GetFileName(relativePath)} resolves outside the web root.");
+        }
+
+        return fullPath;
+    }
+
+    private static IReadOnlyList<ExtractedImage> CollectQuestionImages(
+        int questionNumber,
+        IReadOnlyList<int> dependencies,
+        IReadOnlyDictionary<int, IReadOnlyList<ExtractedImage>> imagesByQuestion)
+    {
+        var images = new Dictionary<string, ExtractedImage>(StringComparer.Ordinal);
+        foreach (var referencedQuestion in dependencies.Prepend(questionNumber).Distinct())
+        {
+            if (!imagesByQuestion.TryGetValue(referencedQuestion, out var questionImages))
+            {
+                continue;
+            }
+
+            foreach (var image in questionImages)
+            {
+                images.TryAdd(image.Label, image);
+            }
+        }
+
+        return images.Values.ToList();
+    }
+
+    private static void AddSearchCandidates(
+        ICollection<ExamSearchCandidate> candidates,
+        ExamRetrievalQuery query,
+        int queryIndex,
+        string source,
+        IReadOnlyList<VectorSearchHit> hits)
+    {
+        var rankedHits = hits
+            .OrderByDescending(hit => hit.Score)
+            .ThenBy(hit => hit.ChunkId)
+            .ToList();
+        for (var index = 0; index < rankedHits.Count; index++)
+        {
+            candidates.Add(new ExamSearchCandidate(
+                query.QuestionNumber,
+                query.PartId,
+                queryIndex,
+                source,
+                index + 1,
+                rankedHits[index]));
+        }
+    }
+
+    private static IReadOnlyList<FusedExamEvidence> FuseSearchCandidates(
+        IReadOnlyList<ExamSearchCandidate> candidates) =>
+        candidates
+            .GroupBy(candidate => candidate.Hit.ChunkId)
+            .Select(group =>
+            {
+                var rrfScore = group
+                    .GroupBy(candidate => (candidate.QueryIndex, candidate.Source))
+                    .Sum(list => 1d / (ReciprocalRankFusionConstant + list.Min(candidate => candidate.Rank)));
+                var facetSources = group
+                    .Where(candidate => candidate.PartId is not null)
+                    .Select(candidate => new FacetEvidenceKey(candidate.PartId!, candidate.Source))
+                    .ToHashSet();
+                var bestHit = group
+                    .OrderByDescending(candidate => candidate.Hit.Score)
+                    .ThenBy(candidate => candidate.Hit.ChunkId)
+                    .First()
+                    .Hit;
+
+                return new FusedExamEvidence(bestHit, rrfScore, facetSources);
+            })
+            .ToList();
 
     private async Task<IReadOnlyList<MaterialRecord>> LoadMaterialsAsync(
         string courseCode,
@@ -494,7 +953,7 @@ public sealed class CurriculumRagEvaluator(
     {
         var rows = await sqlExecutor.QueryAsync(
             """
-            SELECT MaterialID, Category, Title, LectureNumber, ExtractedOutlineJson
+            SELECT MaterialID, Category, Title, LectureNumber, FilePath, ExtractedOutlineJson
             FROM dbo.Course_Material
             WHERE CourseCode = @CourseCode
             ORDER BY LectureNumber ASC, MaterialID ASC
@@ -515,6 +974,7 @@ public sealed class CurriculumRagEvaluator(
                 Convert.ToString(row["Category"]) ?? string.Empty,
                 Convert.ToString(row["Title"]) ?? string.Empty,
                 Convert.ToInt32(row["LectureNumber"]),
+                row["FilePath"] as string,
                 outline);
         }).ToList();
     }
@@ -586,6 +1046,7 @@ public sealed class CurriculumRagEvaluator(
         string Category,
         string Title,
         int LectureNumber,
+        string? FilePath,
         IReadOnlyList<TopicOutlineItem> Outline);
 
     private sealed class LlmSlidesReport

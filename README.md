@@ -92,3 +92,13 @@ If the run fails (red ❌ in the **Actions** tab), `Procedures.sql` is **not** u
   npm run dev
   ```
 
+### RAG vector storage
+
+The RAG API stores embeddings in SQL Server 2025 (17.x). Apply `Tables.sql` to new databases; on an existing database, run `scripts/migrate-vector-index-registry.sql`. The API creates one vector table per embedding endpoint/model identity and output dimension. Switching models or dimensions therefore creates a separate store without a hand-authored schema migration; inactive stores are retained for rollback and reuse.
+
+The native SQL Server `VECTOR` type is dimensioned per column. SQL Server supports up to 1,998 float32 dimensions or 3,996 float16 dimensions. The configured Gemini embedding models produce 3,072 dimensions by default, stored as float16; this reduces numeric precision. Dimensions above 3,996 are rejected. SQL Server 2025 float16 and vector-index features are preview features, so explicitly opt in by running `scripts/enable-sqlserver-vector-preview.sql`. Float16 vectors are not supported on SQL Server running on ARM64. Gemini Embedding 2 uses Google's native `embedContent` API for text and multimodal query/document inputs; exam question images are paired with their question text, and image descriptions use the configured chat model.
+
+The search policy uses exact cosine distance for at most 50,000 filtered candidates and approximate DiskANN search above that threshold. A DiskANN index is created lazily on the first search above the threshold; the engine requires at least 100 non-NULL vectors, which the larger candidate threshold already guarantees. Approximate search can trade some recall for speed. The SQL account used by the API needs permission to create the registry's dynamic vector tables and vector indexes.
+
+To re-embed all existing SQL-backed chunks into the active model's store, run `scripts/reindex-sql-vectors.sql` once after configuring the embedding provider. The script queues outbox upserts; the background worker embeds the stored chunk text and writes the new vectors. Running it again queues another full reindex. Existing Qdrant vectors are not copied.
+

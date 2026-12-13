@@ -16,10 +16,23 @@ public sealed class DocumentTextExtractor(ILlmClient llmClient, RagOptions optio
     private const int MaxImagesPerSegment = 4;
     private const int MaxVisionSegmentsPerDocument = 25;
 
-    public async Task<IReadOnlyList<ExtractedSegment>> ExtractAsync(
+    public Task<IReadOnlyList<ExtractedSegment>> ExtractAsync(
         Stream fileStream,
         string fileName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ExtractCoreAsync(fileStream, fileName, describeImages: true, cancellationToken);
+
+    public Task<IReadOnlyList<ExtractedSegment>> ExtractRawAsync(
+        Stream fileStream,
+        string fileName,
+        CancellationToken cancellationToken = default) =>
+        ExtractCoreAsync(fileStream, fileName, describeImages: false, cancellationToken);
+
+    private async Task<IReadOnlyList<ExtractedSegment>> ExtractCoreAsync(
+        Stream fileStream,
+        string fileName,
+        bool describeImages,
+        CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
         IReadOnlyList<ExtractedSegment> rawSegments = extension switch
@@ -31,7 +44,7 @@ public sealed class DocumentTextExtractor(ILlmClient llmClient, RagOptions optio
             _ => throw new ArgumentException($"Unsupported extension '{extension}'.", nameof(fileName))
         };
 
-        if (!options.EnableImageExtraction || string.IsNullOrWhiteSpace(options.Vision.ApiKey))
+        if (!describeImages || !options.EnableImageExtraction || string.IsNullOrWhiteSpace(options.Chat.ApiKey))
         {
             return rawSegments;
         }

@@ -103,8 +103,8 @@ public sealed partial class MaterialIngestionService(
                     $"No readable text or visual content could be extracted from '{file.FileName}'.");
             }
 
-            var embeddings = await embeddingClient.EmbedBatchAsync(
-                chunks.Select(c => c.TextContent).ToList(),
+            var embeddings = await embeddingClient.EmbedDocumentsAsync(
+                chunks.Select(c => new EmbeddingInput(c.TextContent, c.SectionTitle, c.Images)).ToList(),
                 cancellationToken);
 
             var outlineJson = JsonSerializer.Serialize(outline, JsonOptions);
@@ -182,7 +182,7 @@ public sealed partial class MaterialIngestionService(
                 }
 
                 var outboxPayloadJson = JsonSerializer.Serialize(
-                    new OutboxUpsertPayload(embeddingClient.ModelName, outboxChunks),
+                    new OutboxUpsertPayload(embeddingClient.ModelName, outboxChunks, embeddingClient.ModelIdentity),
                     JsonOptions);
 
                 await tx.ExecuteAsync(
@@ -203,7 +203,7 @@ public sealed partial class MaterialIngestionService(
                 return (newMaterialId, createdAt);
             }, cancellationToken);
 
-            // Immediate best-effort sync; background outbox handles retries if Qdrant is temporarily offline.
+            // Immediate best-effort sync; the background outbox retries transient SQL Server failures.
             await outboxService.TryProcessPendingAsync(cancellationToken);
 
             var syncStatus = await GetLatestSyncStatusAsync(materialId, cancellationToken);

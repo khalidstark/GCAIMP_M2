@@ -10,7 +10,11 @@ namespace Gcaimp.Api.Rag.Clients;
 public interface IEmbeddingClient
 {
     string ModelName { get; }
+    string ModelIdentity { get; }
+    bool SupportsMultimodal { get; }
     Task<IReadOnlyList<float[]>> EmbedBatchAsync(IReadOnlyList<string> inputs, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<float[]>> EmbedQueriesAsync(IReadOnlyList<EmbeddingInput> inputs, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<float[]>> EmbedDocumentsAsync(IReadOnlyList<EmbeddingInput> inputs, CancellationToken cancellationToken = default);
 }
 
 public interface ILlmClient
@@ -24,10 +28,80 @@ public sealed class OpenAiCompatibleEmbeddingClient(HttpClient httpClient, RagOp
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public string ModelName => options.Embedding.Model;
+    public string ModelIdentity => EmbeddingModelIdentity.Create(options.Embedding);
+    public bool SupportsMultimodal => UsesGeminiEmbedding2;
 
-    public async Task<IReadOnlyList<float[]>> EmbedBatchAsync(
+    public Task<IReadOnlyList<float[]>> EmbedBatchAsync(
         IReadOnlyList<string> inputs,
+        CancellationToken cancellationToken = default) =>
+        UsesGeminiEmbedding2
+            ? EmbedGeminiEmbedding2Async(inputs.Select(text => new EmbeddingInput(text)).ToList(), cancellationToken)
+            : EmbedOpenAiCompatibleAsync(inputs, cancellationToken);
+
+    public Task<IReadOnlyList<float[]>> EmbedQueriesAsync(
+        IReadOnlyList<EmbeddingInput> inputs,
         CancellationToken cancellationToken = default)
+    {
+        if (!UsesGeminiEmbedding2)
+        {
+            if (inputs.Any(input => input.Images is { Count: > 0 }))
+            {
+                throw new InvalidOperationException(
+                    $"Embedding model '{options.Embedding.Model}' does not support image query inputs.");
+            }
+
+            return EmbedOpenAiCompatibleAsync(inputs.Select(input => input.Text).ToList(), cancellationToken);
+        }
+
+        var queries = inputs.Select(input =>
+        {
+            var hasImages = input.Images is { Count: > 0 };
+            return hasImages
+                ? input
+                : input with { Text = $"task: search result | query: {input.Text}" };
+        }).ToList();
+
+        return EmbedGeminiEmbedding2Async(queries, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<float[]>> EmbedDocumentsAsync(
+        IReadOnlyList<EmbeddingInput> inputs,
+        CancellationToken cancellationToken = default)
+    {
+        if (!UsesGeminiEmbedding2)
+        {
+            return EmbedBatchAsync(inputs.Select(input => input.Text).ToList(), cancellationToken);
+        }
+
+        var documents = inputs.Select(input =>
+        {
+            var images = input.Images ?? [];
+            var text = images.Count == 0 && !string.IsNullOrWhiteSpace(input.Title)
+                ? $"title: {input.Title} | text: {input.Text}"
+                : input.Text;
+            return input with { Text = text };
+        }).ToList();
+
+        return EmbedGeminiEmbedding2Async(documents, cancellationToken);
+    }
+
+    private bool UsesGeminiEmbedding2
+    {
+        get
+        {
+            var model = options.Embedding.Model.Trim();
+            if (model.StartsWith("models/", StringComparison.OrdinalIgnoreCase))
+            {
+                model = model["models/".Length..];
+            }
+
+            return string.Equals(model, "gemini-embedding-2", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private async Task<IReadOnlyList<float[]>> EmbedOpenAiCompatibleAsync(
+        IReadOnlyList<string> inputs,
+        CancellationToken cancellationToken)
     {
         if (inputs.Count == 0)
         {
@@ -82,6 +156,122 @@ public sealed class OpenAiCompatibleEmbeddingClient(HttpClient httpClient, RagOp
         return allVectors;
     }
 
+    private async Task<IReadOnlyList<float[]>> EmbedGeminiEmbedding2Async(
+        IReadOnlyList<EmbeddingInput> inputs,
+        CancellationToken cancellationToken)
+    {
+        if (inputs.Count == 0)
+        {
+            return [];
+        }
+
+        EnsureConfigured(options.Embedding, "RAG_EMBEDDING_API_KEY / RAG_CHAT_API_KEY");
+
+        using var concurrency = new SemaphoreSlim(4);
+        var tasks = inputs.Select(async input =>
+        {
+            await concurrency.WaitAsync(cancellationToken);
+            try
+            {
+                return await EmbedGeminiEmbedding2InputAsync(input, cancellationToken);
+            }
+            finally
+            {
+                concurrency.Release();
+            }
+        });
+
+        return await Task.WhenAll(tasks);
+    }
+
+    private async Task<float[]> EmbedGeminiEmbedding2InputAsync(
+        EmbeddingInput input,
+        CancellationToken cancellationToken)
+    {
+        var imageGroups = (input.Images ?? []).Chunk(6).ToList();
+        if (imageGroups.Count == 0)
+        {
+            imageGroups.Add([]);
+        }
+
+        var vectors = new List<float[]>(imageGroups.Count);
+        foreach (var imageGroup in imageGroups)
+        {
+            var parts = new List<object> { new { text = input.Text } };
+            parts.AddRange(imageGroup.Select(image => (object)new
+            {
+                inlineData = new
+                {
+                    mimeType = image.MimeType,
+                    data = Convert.ToBase64String(image.Bytes)
+                }
+            }));
+
+            var model = options.Embedding.Model.Trim();
+            if (model.StartsWith("models/", StringComparison.OrdinalIgnoreCase))
+            {
+                model = model["models/".Length..];
+            }
+
+            var endpoint = new Uri(options.Embedding.BaseUrl, UriKind.Absolute);
+            var apiVersion = endpoint.AbsolutePath
+                .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(segment => segment is "v1" or "v1beta")
+                ?? "v1beta";
+            var url = $"{endpoint.GetLeftPart(UriPartial.Authority)}/{apiVersion}/models/{Uri.EscapeDataString(model)}:embedContent";
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Add("x-goog-api-key", options.Embedding.ApiKey);
+            request.Content = new StringContent(
+                JsonSerializer.Serialize(new
+                {
+                    model = $"models/{model}",
+                    content = new { parts }
+                }, JsonOptions),
+                Encoding.UTF8,
+                "application/json");
+
+            using var response = await httpClient.SendAsync(request, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException(
+                    $"Gemini embedding request to '{url}' failed ({(int)response.StatusCode}): {Truncate(body, 600)}");
+            }
+
+            var parsed = JsonSerializer.Deserialize<GeminiEmbeddingResponse>(body, JsonOptions)
+                ?? throw new InvalidOperationException("Gemini embedding response was empty.");
+            var vector = parsed.Embedding?.Values ?? parsed.Embeddings?.FirstOrDefault()?.Values;
+            if (vector is null || vector.Length == 0 || vector.Any(value => !float.IsFinite(value)))
+            {
+                throw new InvalidOperationException("Gemini embedding response contained no valid vector values.");
+            }
+
+            vectors.Add(vector);
+        }
+
+        if (vectors.Select(vector => vector.Length).Distinct().Count() != 1)
+        {
+            throw new InvalidOperationException("Gemini returned inconsistent vector dimensions for a document.");
+        }
+
+        if (vectors.Count == 1)
+        {
+            return vectors[0];
+        }
+
+        var averaged = new float[vectors[0].Length];
+        foreach (var vector in vectors)
+        {
+            for (var i = 0; i < vector.Length; i++)
+            {
+                averaged[i] += vector[i] / vectors.Count;
+            }
+        }
+
+        return averaged;
+    }
+
     private static void EnsureConfigured(ProviderEndpointOptions endpoint, string keyHint)
     {
         if (string.IsNullOrWhiteSpace(endpoint.BaseUrl) || string.IsNullOrWhiteSpace(endpoint.ApiKey))
@@ -107,6 +297,21 @@ public sealed class OpenAiCompatibleEmbeddingClient(HttpClient httpClient, RagOp
 
         [JsonPropertyName("embedding")]
         public float[] Embedding { get; set; } = [];
+    }
+
+    private sealed class GeminiEmbeddingResponse
+    {
+        [JsonPropertyName("embedding")]
+        public GeminiEmbeddingValue? Embedding { get; set; }
+
+        [JsonPropertyName("embeddings")]
+        public List<GeminiEmbeddingValue>? Embeddings { get; set; }
+    }
+
+    private sealed class GeminiEmbeddingValue
+    {
+        [JsonPropertyName("values")]
+        public float[] Values { get; set; } = [];
     }
 }
 
@@ -154,7 +359,7 @@ public sealed class OpenAiCompatibleLlmClient(HttpClient httpClient, RagOptions 
             return string.Empty;
         }
 
-        EnsureConfigured(options.Vision, "RAG_VISION_API_KEY / RAG_CHAT_API_KEY");
+        EnsureConfigured(options.Chat, "RAG_CHAT_API_KEY");
 
         var contentParts = new List<object>
         {
@@ -175,10 +380,10 @@ public sealed class OpenAiCompatibleLlmClient(HttpClient httpClient, RagOptions 
             });
         }
 
-        var url = $"{options.Vision.BaseUrl.TrimEnd('/')}/chat/completions";
+        var url = $"{options.Chat.BaseUrl.TrimEnd('/')}/chat/completions";
         var payload = new
         {
-            model = options.Vision.Model,
+            model = options.Chat.Model,
             temperature = 0.1,
             messages = new object[]
             {
@@ -195,7 +400,7 @@ public sealed class OpenAiCompatibleLlmClient(HttpClient httpClient, RagOptions 
             }
         };
 
-        return await SendChatCompletionAsync(url, options.Vision.ApiKey, payload, cancellationToken);
+        return await SendChatCompletionAsync(url, options.Chat.ApiKey, payload, cancellationToken);
     }
 
     private async Task<string> SendChatCompletionAsync(

@@ -128,7 +128,7 @@ public sealed class VectorSyncOutboxService(
 
         if (materialRows.Count == 0)
         {
-            // Material was already deleted before this Upsert ran; Delete outbox entry handles Qdrant cleanup.
+            // Material was already deleted before this Upsert ran; its Delete outbox entry handles cleanup.
             return;
         }
 
@@ -139,7 +139,9 @@ public sealed class VectorSyncOutboxService(
         if (!string.IsNullOrWhiteSpace(payloadJson))
         {
             var payload = JsonSerializer.Deserialize<OutboxUpsertPayload>(payloadJson, JsonOptions);
-            if (payload is not null && payload.Chunks.Count > 0)
+            if (payload is not null &&
+                payload.Chunks.Count > 0 &&
+                string.Equals(payload.EmbeddingModelIdentity, embeddingClient.ModelIdentity, StringComparison.Ordinal))
             {
                 points = payload.Chunks.Select(c => new IndexedChunkPoint(
                     c.ChunkId,
@@ -174,7 +176,9 @@ public sealed class VectorSyncOutboxService(
         }
 
         var texts = chunkRows.Select(r => Convert.ToString(r["TextContent"]) ?? string.Empty).ToList();
-        var vectors = await embeddingClient.EmbedBatchAsync(texts, cancellationToken);
+        var vectors = await embeddingClient.EmbedDocumentsAsync(
+            texts.Select(text => new EmbeddingInput(text)).ToList(),
+            cancellationToken);
 
         points = new List<IndexedChunkPoint>(chunkRows.Count);
         for (var i = 0; i < chunkRows.Count; i++)
@@ -191,6 +195,18 @@ public sealed class VectorSyncOutboxService(
         }
 
         await vectorIndex.UpsertChunksAsync(points, cancellationToken);
+        await sqlExecutor.ExecuteAsync(
+            """
+            UPDATE dbo.Material_Chunk
+            SET EmbeddingModel = @EmbeddingModel
+            WHERE MaterialID = @MaterialID
+            """,
+            [
+                new SqlParameter("@EmbeddingModel", embeddingClient.ModelName),
+                new SqlParameter("@MaterialID", materialId)
+            ],
+            CommandType.Text,
+            cancellationToken);
     }
 }
 
