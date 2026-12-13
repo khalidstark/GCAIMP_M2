@@ -205,6 +205,7 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         });
     }
 
+    [Authorize(Roles = AppRoles.SystemAdmin)]
     [HttpGet("faculty-stats")]
     public async Task<IActionResult> GetFacultyStats(CancellationToken cancellationToken)
     {
