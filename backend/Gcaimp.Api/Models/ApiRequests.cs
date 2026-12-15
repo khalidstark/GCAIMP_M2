@@ -49,6 +49,20 @@ public sealed record AssignTeachingAssistantRoleRequest(
     [MaxLength(50)] string? AssistantLevel,
     [Required] int SupervisorID);
 
+public sealed record AssignDeanRoleRequest(
+    [Range(1, int.MaxValue)] int FacultyID,
+    [MaxLength(150)] string? ApprovalAuthorityScope);
+
+public sealed record AssignManagementRoleRequest(
+    [MaxLength(150)] string? ManagementTitle,
+    [MaxLength(50)] string? DecisionAuthorityLevel,
+    [MaxLength(150)] string? GovernanceScope);
+
+public sealed record AssignReviewerRoleRequest(
+    [MaxLength(150)] string? ReviewDomain,
+    [MaxLength(50)] string? ReviewAuthorityLevel,
+    [MaxLength(150)] string? CommitteeMembership);
+
 public sealed record AddProgramRequest(
     [Required, MaxLength(150)] string Name,
     [MaxLength(50)] string? DegreeLevel,

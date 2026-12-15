@@ -239,10 +239,12 @@ function AddMemberForm({
 function MemberDetails({
   member,
   instructors,
+  faculties,
   onUpdated,
 }: {
   member: MemberProfile;
   instructors: { MemberID: number; FullName: string }[];
+  faculties: { FacultyID: number; Name: string }[];
   onUpdated: (message: string) => void;
 }) {
   const [notice, setNotice] = useState<NoticeState>(null);
@@ -252,6 +254,14 @@ function MemberDetails({
   const [teachingLoad, setTeachingLoad] = useState('');
   const [assistantLevel, setAssistantLevel] = useState('');
   const [supervisorID, setSupervisorID] = useState('');
+  const [deanFacultyID, setDeanFacultyID] = useState('');
+  const [deanScope, setDeanScope] = useState('');
+  const [managementTitle, setManagementTitle] = useState('');
+  const [decisionLevel, setDecisionLevel] = useState('');
+  const [governanceScope, setGovernanceScope] = useState('');
+  const [reviewDomain, setReviewDomain] = useState('');
+  const [reviewLevel, setReviewLevel] = useState('');
+  const [committee, setCommittee] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function runAction(action: () => Promise<{ message: string }>) {
@@ -269,6 +279,9 @@ function MemberDetails({
 
   const hasInstructor = member.roles.includes(ROLES.instructor);
   const hasTa = member.roles.includes(ROLES.ta);
+  const hasManagement = member.roles.includes(ROLES.management);
+  const hasReviewer = member.roles.includes(ROLES.reviewer);
+  const opt = (value: string) => value.trim() || null;
 
   return (
     <div className="general-member-detail">
@@ -374,6 +387,68 @@ function MemberDetails({
             </form>
           );
         })()}
+
+        <form
+          className="general-inline-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void runAction(() => component5Api.assignDean(member.memberId, {
+              facultyID: Number(deanFacultyID),
+              approvalAuthorityScope: opt(deanScope),
+            }));
+          }}
+        >
+          <h4>{member.deanOfFaculties.length ? 'Move dean to another faculty' : 'Make Dean of a faculty'}</h4>
+          <label>
+            Faculty
+            <select required value={deanFacultyID} onChange={(event) => setDeanFacultyID(event.target.value)}>
+              <option value="">Choose a faculty…</option>
+              {faculties.map((faculty) => <option key={faculty.FacultyID} value={faculty.FacultyID}>{faculty.Name}</option>)}
+            </select>
+          </label>
+          <label>Approval scope <span className="muted">(optional)</span> <input value={deanScope} onChange={(event) => setDeanScope(event.target.value)} /></label>
+          <button className="btn btn-secondary" type="submit" disabled={busy || !deanFacultyID}>Assign dean role</button>
+        </form>
+
+        {!hasManagement && (
+          <form
+            className="general-inline-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runAction(() => component5Api.assignManagement(member.memberId, {
+                managementTitle: opt(managementTitle),
+                decisionAuthorityLevel: opt(decisionLevel),
+                governanceScope: opt(governanceScope),
+              }));
+            }}
+          >
+            <h4>Add to University Management</h4>
+            <label>Title <input value={managementTitle} onChange={(event) => setManagementTitle(event.target.value)} /></label>
+            <label>Decision authority <input value={decisionLevel} onChange={(event) => setDecisionLevel(event.target.value)} /></label>
+            <label>Governance scope <input value={governanceScope} onChange={(event) => setGovernanceScope(event.target.value)} /></label>
+            <button className="btn btn-secondary" type="submit" disabled={busy}>Assign management role</button>
+          </form>
+        )}
+
+        {!hasReviewer && (
+          <form
+            className="general-inline-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runAction(() => component5Api.assignReviewer(member.memberId, {
+                reviewDomain: opt(reviewDomain),
+                reviewAuthorityLevel: opt(reviewLevel),
+                committeeMembership: opt(committee),
+              }));
+            }}
+          >
+            <h4>Make Curriculum Reviewer</h4>
+            <label>Review domain <input value={reviewDomain} onChange={(event) => setReviewDomain(event.target.value)} /></label>
+            <label>Authority level <input value={reviewLevel} onChange={(event) => setReviewLevel(event.target.value)} /></label>
+            <label>Committee <span className="muted">(optional)</span> <input value={committee} onChange={(event) => setCommittee(event.target.value)} /></label>
+            <button className="btn btn-secondary" type="submit" disabled={busy}>Assign reviewer role</button>
+          </form>
+        )}
       </div>
     </div>
   );
@@ -387,6 +462,7 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
   const profile = useLoad(() => component5Api.myProfile(), [session.memberId]);
   const members = useLoad(() => component5Api.members(), [], isAdmin);
   const instructors = useLoad(() => component5Api.instructors(), [], isAdmin);
+  const facultyList = useLoad(() => component5Api.faculties(), [], isAdmin);
   const selectedMember = useLoad(
     () => component5Api.member(selectedId ?? 0),
     [selectedId],
@@ -482,6 +558,7 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
                     key={selectedMember.data.memberId}
                     member={selectedMember.data}
                     instructors={instructors.data ?? []}
+                    faculties={facultyList.data ?? []}
                     onUpdated={handleMemberChange}
                   />
                 )}

@@ -444,6 +444,110 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         });
     }
 
+    [Authorize(Roles = AppRoles.SystemAdmin)]
+    [HttpPost("{memberId:int}/roles/dean")]
+    public async Task<IActionResult> AssignDeanRole(
+        int memberId,
+        [FromBody] AssignDeanRoleRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.AssignDean",
+            [
+                new SqlParameter("@MemberID", memberId),
+                new SqlParameter("@FacultyID", request.FacultyID),
+                new SqlParameter("@ApprovalAuthorityScope", ToDbNull(request.ApprovalAuthorityScope))
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Dean role assignment failed.",
+                result.ErrorMessage,
+                "Choose an existing faculty. A member can be dean of only one faculty."));
+        }
+
+        authService.InvalidateMember(memberId);
+        return Ok(new
+        {
+            memberId,
+            role = AppRoles.Dean,
+            message = result.Messages.FirstOrDefault() ?? "Dean role assigned."
+        });
+    }
+
+    [Authorize(Roles = AppRoles.SystemAdmin)]
+    [HttpPost("{memberId:int}/roles/management")]
+    public async Task<IActionResult> AssignManagementRole(
+        int memberId,
+        [FromBody] AssignManagementRoleRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.AssignManagementRole",
+            [
+                new SqlParameter("@MemberID", memberId),
+                new SqlParameter("@ManagementTitle", ToDbNull(request.ManagementTitle)),
+                new SqlParameter("@DecisionAuthorityLevel", ToDbNull(request.DecisionAuthorityLevel)),
+                new SqlParameter("@GovernanceScope", ToDbNull(request.GovernanceScope))
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "University Management role assignment failed.",
+                result.ErrorMessage,
+                "Verify the member is not already in University Management."));
+        }
+
+        authService.InvalidateMember(memberId);
+        return Ok(new
+        {
+            memberId,
+            role = AppRoles.UniversityManagement,
+            message = result.Messages.FirstOrDefault() ?? "University Management role assigned."
+        });
+    }
+
+    [Authorize(Roles = AppRoles.SystemAdmin)]
+    [HttpPost("{memberId:int}/roles/reviewer")]
+    public async Task<IActionResult> AssignReviewerRole(
+        int memberId,
+        [FromBody] AssignReviewerRoleRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sqlExecutor.ExecuteWithResultAsync(
+            "dbo.AssignReviewerRole",
+            [
+                new SqlParameter("@MemberID", memberId),
+                new SqlParameter("@ReviewDomain", ToDbNull(request.ReviewDomain)),
+                new SqlParameter("@ReviewAuthorityLevel", ToDbNull(request.ReviewAuthorityLevel)),
+                new SqlParameter("@CommitteeMembership", ToDbNull(request.CommitteeMembership))
+            ],
+            CommandType.StoredProcedure,
+            cancellationToken);
+
+        if (result.ErrorMessage is not null)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Curriculum Reviewer role assignment failed.",
+                result.ErrorMessage,
+                "Verify the member is not already a Curriculum Reviewer."));
+        }
+
+        authService.InvalidateMember(memberId);
+        return Ok(new
+        {
+            memberId,
+            role = AppRoles.CurriculumReviewer,
+            message = result.Messages.FirstOrDefault() ?? "Curriculum Reviewer role assigned."
+        });
+    }
+
     private async Task<object> BuildMemberDetailAsync(
         int memberId,
         IReadOnlyList<Dictionary<string, object?>> rows,

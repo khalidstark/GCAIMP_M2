@@ -179,6 +179,13 @@ export const component5Api = {
   assignTa: (memberId: number, body: { assistantLevel: string | null; supervisorID: number }) =>
     send<{ memberId: number; role: string; message: string }>(`/members/${memberId}/roles/ta`, 'POST', body),
 
+  assignDean: (memberId: number, body: { facultyID: number; approvalAuthorityScope: string | null }) =>
+    send<{ memberId: number; role: string; message: string }>(`/members/${memberId}/roles/dean`, 'POST', body),
+  assignManagement: (memberId: number, body: { managementTitle: string | null; decisionAuthorityLevel: string | null; governanceScope: string | null }) =>
+    send<{ memberId: number; role: string; message: string }>(`/members/${memberId}/roles/management`, 'POST', body),
+  assignReviewer: (memberId: number, body: { reviewDomain: string | null; reviewAuthorityLevel: string | null; committeeMembership: string | null }) =>
+    send<{ memberId: number; role: string; message: string }>(`/members/${memberId}/roles/reviewer`, 'POST', body),
+
   notifications: (unreadOnly: boolean) => send<SqlRow[]>(`/notifications?unreadOnly=${unreadOnly}`),
   unreadCount: () => send<{ unreadCount: number }>('/notifications/unread-count'),
   markRead: (notificationId: number) => send<Message>(`/notifications/${notificationId}/read`, 'POST'),
