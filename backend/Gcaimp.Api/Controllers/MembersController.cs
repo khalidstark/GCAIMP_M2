@@ -451,6 +451,14 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         [FromBody] AssignDeanRoleRequest request,
         CancellationToken cancellationToken)
     {
+        if (TryGetCurrentMemberId(out var currentId) && currentId == memberId)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Role assignment blocked.",
+                "You cannot give an approval role to your own account.",
+                "Ask another System Admin to assign this role."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AssignDean",
             [
@@ -485,6 +493,14 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         [FromBody] AssignManagementRoleRequest request,
         CancellationToken cancellationToken)
     {
+        if (TryGetCurrentMemberId(out var currentId) && currentId == memberId)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Role assignment blocked.",
+                "You cannot give an approval role to your own account.",
+                "Ask another System Admin to assign this role."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AssignManagementRole",
             [
@@ -520,6 +536,14 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         [FromBody] AssignReviewerRoleRequest request,
         CancellationToken cancellationToken)
     {
+        if (TryGetCurrentMemberId(out var currentId) && currentId == memberId)
+        {
+            return BadRequest(new ApiErrorResponse(
+                "Role assignment blocked.",
+                "You cannot give an approval role to your own account.",
+                "Ask another System Admin to assign this role."));
+        }
+
         var result = await sqlExecutor.ExecuteWithResultAsync(
             "dbo.AssignReviewerRole",
             [
