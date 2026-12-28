@@ -146,3 +146,8 @@
   .topbar-user .remind { transform: translateY(-14px); }
   .topbar-user .remind.in { transform: none; }
 }
+.page-stack, .general-page { grid-template-columns: minmax(0, 1fr); }
+.page-stack > * { min-width: 0; }
+/* An opened row keeps its text clear of the coloured edge. */
+.cur-detail { padding: 2px 22px 20px 26px; }
+@media (min-width: 901px) { .desk .cur-detail { padding: 0; } }
