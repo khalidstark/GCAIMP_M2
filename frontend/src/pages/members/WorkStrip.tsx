@@ -67,9 +67,10 @@ export function WorkStrip({ session, onNavigate }: Props) {
   const drawLinks = useCallback(() => {
     const el = stage.current;
     const pad = el?.querySelector('.cp');
-    const base = el?.querySelector('.base');
+    const base = el?.querySelector<HTMLElement>('.base');
     if (!el || !pad || !base) return;
     const o = pad.getBoundingClientRect();
+    // The rail is still growing when this first runs, so its full width comes from the layout.
     const rail = base.getBoundingClientRect();
     const narrow = window.innerWidth <= 900;
     const next = [...el.querySelectorAll<HTMLElement>('.coup')].flatMap((coupon) => {
@@ -86,7 +87,7 @@ export function WorkStrip({ session, onNavigate }: Props) {
         const Y = c.top - o.top + 29;
         return [{ id: item.id, x, y, late, d: `M${x} ${y}C${x + 30} ${y} ${X - 26} ${Y} ${X} ${Y}` }];
       }
-      const x = rail.left + rail.width * at - o.left;
+      const x = rail.left + base.offsetWidth * at - o.left;
       const y = rail.top + 2 - o.top;
       const X = c.left - o.left + 40;
       const Y = c.top - o.top - 4;

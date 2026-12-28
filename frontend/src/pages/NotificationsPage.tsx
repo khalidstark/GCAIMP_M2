@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { component5Api, problemOf, ROLES, type Session } from '../api/component5';
 import { Icon } from '../components/Icon';
 import { Notice, type NoticeState } from '../components/Notice';
+import { flyToTrash } from '../lib/flyToTrash';
+import { useTrash } from '../lib/trash';
 import type { TabKey } from '../App';
 import { formatDate } from '../lib/format';
 import type { SqlRow } from '../types/gcaimp';
@@ -21,17 +23,26 @@ function relatedPage(category: string, text: string, roles: readonly string[]): 
 
 interface Props {
   session: Session;
+  /** Unfolds this message straight away. */
+  initialOpen?: number | null;
   onCountChange: () => void;
   onNavigate?: (tab: TabKey, view?: string) => void;
 }
 
-export function NotificationsPage({ session, onCountChange, onNavigate }: Props) {
+type Order = 'newest' | 'urgent' | 'topic';
+const ORDERS: [Order, string][] = [['newest', 'Newest'], ['urgent', 'Urgent first'], ['topic', 'By topic']];
+const URGENCY: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+
+export function NotificationsPage({ session, initialOpen = null, onCountChange, onNavigate }: Props) {
   const [rows, setRows] = useState<SqlRow[]>([]);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [writing, setWriting] = useState(false);
+  const [order, setOrder] = useState<Order>('newest');
+  const trash = useTrash(session.memberId);
+  const started = useRef(false);
 
   const load = useCallback(() => {
     component5Api
@@ -56,6 +67,22 @@ export function NotificationsPage({ session, onCountChange, onNavigate }: Props)
     }
   }
 
+  useEffect(() => {
+    if (started.current || initialOpen === null) return;
+    const row = rows.find((item) => Number(item.NotificationID) === initialOpen);
+    if (!row) return;
+    started.current = true;
+    void unfold(initialOpen, Boolean(row.ReadStatus));
+  });
+
+  const kept = rows.filter((row) => !trash.has('message', Number(row.NotificationID)));
+  const topicOf = (row: SqlRow) => String(row.Category ?? 'General');
+  const list = [...kept];
+  if (order === 'urgent') list.sort((a, b) => (URGENCY[String(a.Urgency)] ?? 1) - (URGENCY[String(b.Urgency)] ?? 1));
+  if (order === 'topic') list.sort((a, b) => topicOf(a).localeCompare(topicOf(b)));
+  const read = kept.filter((row) => row.ReadStatus);
+  const asTrash = (row: SqlRow) => ({ kind: 'message' as const, id: Number(row.NotificationID), title: String(row.MessageContent), detail: topicOf(row) });
+
   function filter(value: boolean) {
     if (value === unreadOnly) return;
     setLoading(true);
@@ -70,6 +97,12 @@ export function NotificationsPage({ session, onCountChange, onNavigate }: Props)
           <button type="button" aria-pressed={!unreadOnly} onClick={() => filter(false)}>All</button>
           <button type="button" aria-pressed={unreadOnly} onClick={() => filter(true)}>Unread</button>
         </div>
+        <div className="pick-row" role="group" aria-label="Organise">
+          {ORDERS.map(([key, label]) => <button key={key} type="button" aria-pressed={order === key} onClick={() => setOrder(key)}>{label}</button>)}
+        </div>
+        {read.length > 0 && !unreadOnly && (
+          <button type="button" className="btn btn-ghost" onClick={() => trash.put(...read.map(asTrash))}>Clear {read.length} read</button>
+        )}
         {session.roles.includes(ROLES.management) && (
           <button type="button" className="btn btn-primary" aria-expanded={writing} onClick={() => setWriting((value) => !value)}>Write a message</button>
         )}
@@ -82,8 +115,8 @@ export function NotificationsPage({ session, onCountChange, onNavigate }: Props)
       <div className="gx">
         <section className="lstage inbox" aria-label="Messages">
           {loading && rows.length === 0 && <p className="none">Loading…</p>}
-          {!loading && rows.length === 0 && <p className="none">{unreadOnly ? 'Nothing unread.' : 'No notifications yet.'}</p>}
-          {rows.map((row) => {
+          {!loading && kept.length === 0 && <p className="none">{unreadOnly ? 'Nothing unread.' : 'No notifications yet.'}</p>}
+          {list.map((row, index) => {
             const id = Number(row.NotificationID);
             const isRead = Boolean(row.ReadStatus);
             const text = String(row.MessageContent);
@@ -91,7 +124,9 @@ export function NotificationsPage({ session, onCountChange, onNavigate }: Props)
             const isOpen = openId === id;
             const page = relatedPage(category, text, session.roles);
             return (
-              <article key={id} className={`note1 ${isRead ? 'read' : ''} ${isOpen ? 'open' : ''}`}>
+              <Fragment key={id}>
+              {order === 'topic' && category !== (index ? topicOf(list[index - 1]) : null) && <h3 className="group-name">{category}</h3>}
+              <article className={`note1 ${isRead ? 'read' : ''} ${isOpen ? 'open' : ''}`}>
                 <button type="button" className="nhead" aria-expanded={isOpen} onClick={() => void unfold(id, isRead)}>
                   <i className="dot" />
                   <b>{category}</b>
@@ -107,10 +142,21 @@ export function NotificationsPage({ session, onCountChange, onNavigate }: Props)
                       {page && onNavigate && (
                         <button type="button" className="btn btn-ghost sm" onClick={() => onNavigate(page.tab, page.view)}>{page.label}</button>
                       )}
+                      <button
+                        type="button"
+                        className="btn btn-ghost sm"
+                        onClick={(event) => {
+                          flyToTrash(event.currentTarget.closest('article'));
+                          trash.put(asTrash(row));
+                        }}
+                      >
+                        Move to trash
+                      </button>
                     </div>
                   </div>
                 </div>
               </article>
+              </Fragment>
             );
           })}
         </section>

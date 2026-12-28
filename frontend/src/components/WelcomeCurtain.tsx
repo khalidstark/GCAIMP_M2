@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { Letters } from './personal/Letters';
 
 /**
  * Plays once right after signing in: the GIU tricolour sweeps up and reveals the app.
@@ -17,7 +18,7 @@ export function WelcomeCurtain({ name, onDone }: { name: string; onDone: () => v
       <i className="curtain-band b3" />
       <div className="curtain-panel">
         <p className="curtain-word">Willkommen,</p>
-        <p className="curtain-name">{name}.</p>
+        <p className="curtain-name"><Letters text={`${name}.`} delay={260} /></p>
         <span className="curtain-flag"><i /><i /><i /></span>
       </div>
     </div>

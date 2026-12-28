@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { problemOf, ROLES, type Session } from '../api/component5';
 import { gcaimpApi } from '../api/gcaimp';
 import { AI_RATE_LIMIT_MESSAGE, ApiError } from '../api/client';
+import { flyToTrash } from '../lib/flyToTrash';
+import { useTrash } from '../lib/trash';
 import {
   curriculumRagApi,
   type CourseMaterial,
@@ -344,11 +346,19 @@ function FindingsView({ evaluation }: { evaluation: CurriculumEvaluation }) {
   );
 }
 
+type Side = 'materials' | 'evaluation';
+type Order = 'lecture' | 'type' | 'newest';
+const ORDERS: [Order, string][] = [['lecture', 'By lecture'], ['type', 'By type'], ['newest', 'Newest']];
+
 export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
   const roles = session?.roles ?? [ROLES.admin];
   const canManageMaterials =
     roles.includes(ROLES.admin) || roles.includes(ROLES.instructor) || roles.includes(ROLES.reviewer);
   const canEvaluate = canManageMaterials || roles.includes(ROLES.dean);
+  const [side, setSide] = useState<Side | null>(null);
+  const [order, setOrder] = useState<Order>('lecture');
+  const [query, setQuery] = useState('');
+  const trash = useTrash(session?.memberId);
   const [courses, setCourses] = useState<CourseChoice[]>([]);
   const [semesters, setSemesters] = useState<SemesterChoice[]>([]);
   const [courseCode, setCourseCode] = useState('');
@@ -371,15 +381,30 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
   const [isEvaluating, setIsEvaluating] = useState(false);
   const activeCourseCodeRef = useRef(courseCode);
   const isLoading = Boolean(courseCode) && !dataLoaded;
-  const selectedMaterialIds = materialSelection.courseCode === courseCode ? materialSelection.ids : [];
+  const kept = materials.filter((material) => !trash.has('material', material.materialId));
+  const selectedMaterialIds = (materialSelection.courseCode === courseCode ? materialSelection.ids : [])
+    .filter((id) => !trash.has('material', id));
 
   const selectedEvaluation = useMemo(
     () => evaluations.find((evaluation) => evaluation.evaluationId === selectedEvaluationId) ?? null,
     [evaluations, selectedEvaluationId],
   );
-  const examMaterials = materials.filter((material) => material.category.toLowerCase() === 'exam');
-  const sourceMaterials = materials.filter((material) => material.category.toLowerCase() !== 'exam');
+  const examMaterials = kept.filter((material) => material.category.toLowerCase() === 'exam');
+  const trashedExam = materials.some((material) => material.category.toLowerCase() === 'exam' && trash.has('material', material.materialId));
+  const sourceMaterials = kept.filter((material) => material.category.toLowerCase() !== 'exam');
   const selectedMaterialIdSet = new Set(selectedMaterialIds);
+  const wanted = query.trim().toLowerCase();
+  const groupOf = (material: CourseMaterial) => {
+    if (order === 'type') return materialCategoryLabel(material.category);
+    if (order === 'newest') return '';
+    return /exam/i.test(material.category) ? 'Exams' : `Lecture ${material.lectureNumber}`;
+  };
+  const library = kept
+    .filter((material) => !wanted || `${material.title} ${material.fileName}`.toLowerCase().includes(wanted))
+    .sort((a, b) => (order === 'newest'
+      ? b.uploadedAt.localeCompare(a.uploadedAt)
+      : groupOf(a).localeCompare(groupOf(b), undefined, { numeric: true }) * (order === 'lecture' && (groupOf(a) === 'Exams') !== (groupOf(b) === 'Exams') ? -1 : 1)
+        || a.title.localeCompare(b.title)));
 
   useEffect(() => {
     activeCourseCodeRef.current = courseCode;
@@ -655,17 +680,10 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
     }
   }
 
-  async function handleDelete(material: CourseMaterial) {
-    if (!window.confirm(`Remove "${material.title}" and its indexed content?`)) return;
-    const requestedCourseCode = courseCode;
-    setToast(null);
-    try {
-      await curriculumRagApi.deleteMaterial(material.materialId);
-      await refreshCourseData(requestedCourseCode);
-      showSuccess(`Removed "${material.title}" from the indexed library.`, 'Material removed');
-    } catch (error) {
-      showErrorFrom(error, 'Deletion failed', 'Material deletion failed.');
-    }
+  function putInTrash(material: CourseMaterial, button: HTMLElement) {
+    flyToTrash(button.closest('article'));
+    trash.put({ kind: 'material', id: material.materialId, title: material.title, detail: `${material.courseCode} · ${materialCategoryLabel(material.category)}` });
+    if (examMaterialId === String(material.materialId)) setExamMaterialId('');
   }
 
   async function handleEvaluate(event: FormEvent<HTMLFormElement>) {
@@ -795,14 +813,25 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
         <p className="rag-alert">Choose a course to manage its materials and evaluations.</p>
       )}
 
+      <div className={side ? 'rag-sides picked' : 'rag-sides'} role="group" aria-label="What do you want to do?">
+        <button type="button" aria-pressed={side === 'materials'} onClick={() => setSide('materials')}>
+          <i className="side-art files" aria-hidden="true"><b /><b /><b /></i>
+          <span><strong>Course materials</strong><small>{isLoading ? 'Loading…' : `${kept.length} ${kept.length === 1 ? 'file' : 'files'}`}</small></span>
+        </button>
+        <button type="button" aria-pressed={side === 'evaluation'} onClick={() => setSide('evaluation')}>
+          <i className="side-art score" aria-hidden="true"><b /></i>
+          <span><strong>Curriculum evaluation</strong><small>{isLoading ? 'Loading…' : isEvaluating ? 'Running now' : `${evaluations.length} ${evaluations.length === 1 ? 'report' : 'reports'}`}</small></span>
+        </button>
+      </div>
+
       <div className="rag-workspace">
-        <section className="panel rag-panel">
+        <section className="panel rag-panel" hidden={side !== 'materials'}>
           <div className="panel-header rag-panel-header">
             <div>
               <h3>Course materials</h3>
               <p className="muted">PDF, PowerPoint, Word, text, and Markdown · up to 50 MB each</p>
             </div>
-            <span className="rag-count">{materials.length} indexed</span>
+            <span className="rag-count">{kept.length} indexed</span>
           </div>
 
           {canManageMaterials && (
@@ -888,17 +917,28 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
           <div className="rag-material-list">
             <div className="rag-list-heading">
               <strong>Indexed library</strong>
-              <span>{isLoading ? 'Refreshing…' : `${materials.length} ${materials.length === 1 ? 'material' : 'materials'}`}</span>
+              <span>{isLoading ? 'Refreshing…' : `${kept.length} ${kept.length === 1 ? 'material' : 'materials'}`}</span>
             </div>
-            {!isLoading && materials.length === 0 && (
+            {kept.length > 1 && (
+              <div className="tidy">
+                <div className="pick-row" role="group" aria-label="Organise">
+                  {ORDERS.map(([key, label]) => <button key={key} type="button" aria-pressed={order === key} onClick={() => setOrder(key)}>{label}</button>)}
+                </div>
+                <input type="search" value={query} placeholder="Find a file" aria-label="Find a file" onChange={(event) => setQuery(event.target.value)} />
+              </div>
+            )}
+            {kept.length > 0 && library.length === 0 && <p className="rag-empty-inline">No file matches.</p>}
+            {!isLoading && kept.length === 0 && (
               <div className="rag-empty">
                 <span className="rag-empty-mark">＋</span>
                 <strong>No materials yet</strong>
                 <p>Upload course materials and past exams to build the evidence and context used for evaluation.</p>
               </div>
             )}
-            {materials.map((material) => (
-              <article className="rag-material" key={material.materialId}>
+            {library.map((material, index) => (
+              <Fragment key={material.materialId}>
+              {groupOf(material) && groupOf(material) !== (index ? groupOf(library[index - 1]) : null) && <h4 className="group-name">{groupOf(material)}</h4>}
+              <article className="rag-material">
                 <div className="rag-material-topline">
                   <span className="rag-pill">{materialCategoryLabel(material.category)}</span>
                   <span className="rag-material-status">{material.vectorSyncStatus}</span>
@@ -912,10 +952,10 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
                     <button
                       className="rag-text-button"
                       type="button"
-                      onClick={() => handleDelete(material)}
-                      aria-label={`Remove ${material.title}`}
+                      onClick={(event) => putInTrash(material, event.currentTarget)}
+                      aria-label={`Move ${material.title} to the trash`}
                     >
-                      Remove
+                      Move to trash
                     </button>
                   )}
                 </div>
@@ -946,11 +986,12 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
                   </details>
                 )}
               </article>
+              </Fragment>
             ))}
           </div>
         </section>
 
-        <section className="panel rag-panel">
+        <section className="panel rag-panel" hidden={side !== 'evaluation'}>
           <div className="panel-header rag-panel-header">
             <div>
               <h3>Curriculum evaluation</h3>
@@ -984,7 +1025,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
                 <label>
                   Exam to evaluate (optional)
                   <select value={examMaterialId} onChange={(event) => setExamMaterialId(event.target.value)}>
-                    <option value="">All course exams</option>
+                    <option value="">{trashedExam ? 'All course exams, also those in the trash' : 'All course exams'}</option>
                     {examMaterials.map((material) => (
                       <option key={material.materialId} value={material.materialId}>{material.title}</option>
                     ))}

@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { ROLES, type MemberProfile, type Session } from '../../api/component5';
 import { CardFacts, IdCard, TiltCard } from '../../components/objects/IdCard';
+import { FacePicker } from '../../components/personal/FacePicker';
+import { liveFace, type FaceKey } from '../../components/personal/faces';
+import { readStore } from '../../lib/store';
 import { play, reducedMotion } from '../../lib/motion';
 
 const ROLE_LOOK: Record<string, { card: string; text: string; stage: string }> = {
-  [ROLES.instructor]: { card: '#17171a', text: '#f5c93b', stage: '#f8e3a0' },
-  [ROLES.ta]: { card: '#f5c93b', text: '#141417', stage: '#dfe1ea' },
-  [ROLES.dean]: { card: '#e9e9ee', text: '#141417', stage: '#f8e3a0' },
-  [ROLES.management]: { card: '#17171a', text: '#fff', stage: '#d9dbe5' },
-  [ROLES.reviewer]: { card: '#fff4cc', text: '#141417', stage: '#dfe1ea' },
-  [ROLES.admin]: { card: '#17171a', text: '#fff', stage: '#d9dbe5' },
+  [ROLES.instructor]: { card: '#17171a', text: '#f5c93b', stage: 'light-dark(#f8e3a0, #3a3219)' },
+  [ROLES.ta]: { card: '#f5c93b', text: '#141417', stage: 'light-dark(#dfe1ea, #26262d)' },
+  [ROLES.dean]: { card: '#e9e9ee', text: '#141417', stage: 'light-dark(#f8e3a0, #3a3219)' },
+  [ROLES.management]: { card: '#17171a', text: '#fff', stage: 'light-dark(#d9dbe5, #2a2a32)' },
+  [ROLES.reviewer]: { card: '#fff4cc', text: '#141417', stage: 'light-dark(#dfe1ea, #26262d)' },
+  [ROLES.admin]: { card: '#17171a', text: '#fff', stage: 'light-dark(#d9dbe5, #2a2a32)' },
 };
-const FALLBACK = { card: '#17171a', text: '#fff', stage: '#d9dbe5' };
+const FALLBACK = { card: '#17171a', text: '#fff', stage: 'light-dark(#d9dbe5, #2a2a32)' };
 
 /** Only what the profile endpoint really returns for the role. */
 function roleFacts(role: string, member: MemberProfile | Session): [string, string | null | undefined][] {
@@ -35,13 +38,15 @@ interface Props {
   member: MemberProfile | Session;
   uploading: boolean;
   onUpload: (file: File | undefined) => void;
+  onFace: (file: Promise<File>, face: FaceKey) => void;
 }
 
 /** The ID card with the member's role cards tucked behind it. Choosing one trades places with the front card. */
-export function CardStack({ member, uploading, onUpload }: Props) {
+export function CardStack({ member, uploading, onUpload, onFace }: Props) {
   const keys = ['id', ...member.roles];
   const [picked, setPicked] = useState('id');
   const [turned, setTurned] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const front = keys.includes(picked) ? picked : 'id';
   const order = [front, ...keys.filter((key) => key !== front)];
   const cards = useRef(new Map<string, HTMLDivElement>());
@@ -89,7 +94,7 @@ export function CardStack({ member, uploading, onUpload }: Props) {
         ref={stage}
         className="cardstage"
         aria-label="My cards"
-        style={{ '--cards': keys.length - 1, '--sb': front === 'id' ? '#e4e6ee' : (ROLE_LOOK[front] ?? FALLBACK).stage } as CSSProperties}
+        style={{ '--cards': keys.length - 1, '--sb': front === 'id' ? 'light-dark(#e4e6ee, #26262d)' : (ROLE_LOOK[front] ?? FALLBACK).stage } as CSSProperties}
         onPointerMove={light}
       >
         <div className="stack">
@@ -138,6 +143,7 @@ export function CardStack({ member, uploading, onUpload }: Props) {
           <button type="button" className="btn btn-ghost" disabled={front !== 'id'} onClick={() => setTurned((value) => !value)}>
             {turned ? 'Show front' : 'Turn over'}
           </button>
+          <button type="button" className="btn btn-ghost" aria-expanded={choosing} onClick={() => { bring('id'); setChoosing((value) => !value); }}>Choose a character</button>
           <label className="btn btn-ghost photo-btn">
             {uploading ? 'Uploading…' : 'Upload picture'}
             <input
@@ -151,6 +157,13 @@ export function CardStack({ member, uploading, onUpload }: Props) {
             />
           </label>
         </div>
+        {choosing && (
+          <FacePicker
+            busy={uploading}
+            current={liveFace(member.universityIdNo, member.profilePictureUrl, (key) => readStore(key, null))}
+            onPick={onFace}
+          />
+        )}
       </section>
     </div>
   );

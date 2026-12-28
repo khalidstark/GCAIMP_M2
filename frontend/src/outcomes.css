@@ -24,7 +24,7 @@
 }
 
 .subtab.active {
-  background: var(--text);
+  background: var(--solid);
   border-color: var(--text);
   color: #fff;
 }
@@ -43,8 +43,8 @@
 
 .btn-approve {
   background: var(--green-soft);
-  color: #11734f;
-  border-color: #9fe3c6;
+  color: light-dark(#11734f, #82edc6);
+  border-color: light-dark(#9fe3c6, #326750);
 }
 
 .btn-approve:hover {
@@ -55,8 +55,8 @@
 
 .btn-reject {
   background: var(--red-soft);
-  color: #a3321c;
-  border-color: #f6b8a8;
+  color: light-dark(#a3321c, #ed9482);
+  border-color: light-dark(#f6b8a8, #673d32);
 }
 
 .btn-reject:hover {
@@ -67,18 +67,18 @@
 
 .status-pending {
   background: var(--amber-soft);
-  color: #8a5a00;
+  color: light-dark(#8a5a00, #edc882);
 }
 
 .status-rejected,
 .status-not-met {
   background: var(--red-soft);
-  color: #a3321c;
+  color: light-dark(#a3321c, #ed9482);
 }
 
 .status-met {
   background: var(--green-soft);
-  color: #11734f;
+  color: light-dark(#11734f, #82edc6);
 }
 
 .badge-point {
@@ -113,9 +113,9 @@
   flex-wrap: wrap;
   padding: 0.85rem 1rem;
   border-radius: 14px;
-  background: #fff9ec;
-  border: 1px solid #f7d683;
-  color: #6b4500;
+  background: light-dark(#fff9ec, #3a301a);
+  border: 1px solid light-dark(#f7d683, #675832);
+  color: light-dark(#6b4500, #edc782);
   font-size: 0.9rem;
   margin-top: 0.75rem;
 }
@@ -130,13 +130,13 @@
 .uncovered-card {
   padding: 0.8rem 0.95rem;
   border-radius: 12px;
-  border: 1px solid #f6b8a8;
-  background: #fff7f5;
+  border: 1px solid light-dark(#f6b8a8, #673d32);
+  background: light-dark(#fff7f5, #202026);
 }
 
 .uncovered-card strong {
   display: block;
-  color: #a3321c;
+  color: light-dark(#a3321c, #ed9482);
   margin-bottom: 0.2rem;
 }
 
@@ -178,14 +178,14 @@
   padding: 0.45rem 0.65rem;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
 }
 
 .inline-editor input:focus,
 .inline-editor textarea:focus {
   outline: none;
   border-color: var(--lav-strong);
-  background: #fff;
+  background: light-dark(#fff, #1b1b21);
 }
 
 .filter-bar {
@@ -214,7 +214,7 @@
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
 }
 
 .statement-cell {

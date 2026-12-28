@@ -17,6 +17,8 @@ export default defineConfig({
       },
     },
   },
+  // light-dark() is used for the two themes, so it must reach the browser as it is written.
+  build: { cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'] },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

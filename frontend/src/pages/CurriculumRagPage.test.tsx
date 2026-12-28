@@ -50,6 +50,9 @@ function makeMaterial(materialId: number, courseCode: string, title: string) {
   };
 }
 
+const choose = (user: ReturnType<typeof userEvent.setup>, side: 'Course materials' | 'Curriculum evaluation') =>
+  user.click(screen.getByRole('button', { name: new RegExp(`^${side}`) }));
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((resolvePromise) => {
@@ -74,6 +77,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Course materials');
     await screen.findByRole('button', { name: 'Upload & index' });
     await user.selectOptions(screen.getByLabelText('Category'), 'Textbook');
     await user.type(screen.getByLabelText('Lecture number'), '4');
@@ -116,6 +120,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Course materials');
     await screen.findByRole('button', { name: 'Upload & index' });
     await user.selectOptions(screen.getByLabelText('Category'), 'Exam');
     const fileInput = screen.getByLabelText('Material files') as HTMLInputElement;
@@ -123,6 +128,7 @@ describe('CurriculumRagPage batch uploads', () => {
     fireEvent.submit(fileInput.closest('form')!);
 
     await waitFor(() => expect(mocks.getMaterials).toHaveBeenCalledTimes(2));
+    await choose(user, 'Curriculum evaluation');
     const run = screen.getByRole('button', { name: 'Run evaluation' });
     await waitFor(() => expect(run).toBeEnabled());
     await user.click(run);
@@ -136,6 +142,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Course materials');
     await screen.findByRole('button', { name: 'Upload & index' });
     await user.selectOptions(screen.getByLabelText('Category'), 'PastExam');
     const file = new File(['past paper'], 'previous-midterm.pdf', { type: 'application/pdf' });
@@ -228,6 +235,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Course materials');
     await screen.findByRole('button', { name: 'Upload & index' });
     const files = [
       new File(['bad'], 'unreadable.pdf', { type: 'application/pdf' }),
@@ -254,6 +262,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Course materials');
     await screen.findByRole('button', { name: 'Upload & index' });
     const files = [
       new File(['one'], 'lecture-one.pdf', { type: 'application/pdf' }),
@@ -290,6 +299,7 @@ describe('CurriculumRagPage batch uploads', () => {
     render(<CurriculumRagPage />);
 
     const courseSelect = await screen.findByLabelText('Select course');
+    await choose(user, 'Course materials');
     await screen.findByRole('heading', { name: 'Database notes' });
 
     const file = new File(['old course upload'], 'extra-notes.pdf', { type: 'application/pdf' });
@@ -303,6 +313,7 @@ describe('CurriculumRagPage batch uploads', () => {
     await waitFor(() => expect(courseSelect).toBeEnabled());
 
     await user.selectOptions(courseSelect, 'CS102');
+    await choose(user, 'Curriculum evaluation');
     const networkMaterial = await screen.findByRole('checkbox', { name: /Network notes/ });
     expect(networkMaterial).toBeChecked();
     expect(screen.queryByRole('checkbox', { name: /Database notes/ })).toBeNull();
@@ -325,6 +336,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Curriculum evaluation');
     await screen.findByRole('checkbox', { name: /Database notes/ });
     await user.click(screen.getByRole('button', { name: 'Run evaluation' }));
 
@@ -407,6 +419,7 @@ describe('CurriculumRagPage batch uploads', () => {
     const user = userEvent.setup();
     render(<CurriculumRagPage />);
 
+    await choose(user, 'Curriculum evaluation');
     await screen.findByRole('checkbox', { name: /Database notes/ });
     await user.click(screen.getByRole('button', { name: 'Run evaluation' }));
 
@@ -431,6 +444,7 @@ describe('CurriculumRagPage batch uploads', () => {
 
   it('hides upload and delete controls from Deans while allowing evaluations', async () => {
     mocks.getMaterials.mockResolvedValue([makeMaterial(11, 'CS101', 'Database notes')]);
+    const user = userEvent.setup();
     render(
       <CurriculumRagPage
         session={{
@@ -450,9 +464,11 @@ describe('CurriculumRagPage batch uploads', () => {
       />,
     );
 
+    await choose(user, 'Course materials');
     await screen.findByRole('heading', { name: 'Database notes' });
     expect(screen.queryByRole('button', { name: 'Upload & index' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove Database notes' })).toBeNull();
+    await choose(user, 'Curriculum evaluation');
     expect(screen.getByRole('button', { name: 'Run evaluation' })).toBeInTheDocument();
   });
 });

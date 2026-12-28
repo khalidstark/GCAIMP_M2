@@ -6,6 +6,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      try {
+        if (JSON.parse(localStorage.getItem('gcaimp.theme')) === 'dark') document.documentElement.dataset.theme = 'dark';
+      } catch { /* storage is off: stay on the day theme */ }
+    </script>
     <title>GCAIMP · GIU Curriculum & Academic Innovation Platform</title>
   </head>
   <body>

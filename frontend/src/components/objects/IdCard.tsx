@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { reducedMotion } from '../../lib/motion';
+import { Portrait } from '../personal/Portrait';
 
 export interface CardMember {
   fullName: string;
@@ -40,19 +41,8 @@ function Barcode({ value }: { value: string }) {
   );
 }
 
-export function initialsOf(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
-}
-
-export function MemberPhoto({ name, url }: { name: string; url: string | null }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  return (
-    <div className="photo">
-      {url && url !== failed
-        ? <img src={url} alt="" onError={() => setFailed(url)} />
-        : <span aria-hidden="true">{initialsOf(name)}</span>}
-    </div>
-  );
+export function MemberPhoto({ name, idNo, url }: { name: string; idNo: string; url: string | null }) {
+  return <div className="photo"><Portrait name={name} idNo={idNo} url={url} /></div>;
 }
 
 export function CopyButton({ value }: { value: string }) {
@@ -147,7 +137,7 @@ export function IdCard({ member, turned = false }: { member: CardMember; turned?
         </div>
         <div className="idr">
           <p className="ttl">Staff<br />Identity Card</p>
-          <MemberPhoto name={member.fullName} url={member.profilePictureUrl} />
+          <MemberPhoto name={member.fullName} idNo={member.universityIdNo} url={member.profilePictureUrl} />
           <p className="rank">{member.academicRank}</p>
         </div>
       </div>

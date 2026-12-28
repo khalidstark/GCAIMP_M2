@@ -1,23 +1,25 @@
 :root {
-  --bg: #f0f1f5;
-  --surface: #ffffff;
-  --text: #141417;
-  --muted: #6b6b73;
-  --faint: #a9a9b2;
-  --border: #e4e4ea;
-  --accent: #c8231b;
-  --indigo: #2a2a2e;
-  --lav: #e9e9ee;
-  --lav-soft: #fff4cc;
-  --lav-strong: #141417;
+  color-scheme: light;
+  --bg: light-dark(#f0f1f5, #101013);
+  --surface: light-dark(#ffffff, #1b1b20);
+  --text: light-dark(#141417, #f1f1f4);
+  --muted: light-dark(#6b6b73, #a3a3ae);
+  --faint: light-dark(#a9a9b2, #6d6d78);
+  --border: light-dark(#e4e4ea, #2f2f37);
+  --accent: light-dark(#c8231b, #ff7a6e);
+  --indigo: light-dark(#2a2a2e, #d5d5dc);
+  --lav: light-dark(#e9e9ee, #2b2b32);
+  --lav-soft: light-dark(#fff4cc, #3b3216);
+  --lav-strong: light-dark(#141417, #f1f1f4);
   --amber: #f5c93b;
-  --amber-soft: #fff4cc;
-  --amber-deep: #b8862b;
+  --amber-soft: light-dark(#fff4cc, #3b3216);
+  --amber-deep: light-dark(#b8862b, #e3b85a);
   --red: #d7261e;
-  --red-soft: #fce4e2;
+  --red-soft: light-dark(#fce4e2, #43201d);
   --green: #22b07d;
-  --green-soft: #daf5ea;
-  --ink: #141417;
+  --green-soft: light-dark(#daf5ea, #15382b);
+  --ink: light-dark(#141417, #f1f1f4);
+  --solid: light-dark(#141417, #3a3a43);
   --black: #0e0e10;
   --side-text: #c9c9cf;
   --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -28,6 +30,9 @@
   background-color: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
+
+/* Every colour is written as light-dark(day, night); this switches between them. */
+:root[data-theme='dark'] { color-scheme: dark; }
 
 * {
   box-sizing: border-box;

@@ -81,7 +81,7 @@
   padding: 0.65rem 0.8rem;
   border: 1px solid var(--border);
   border-radius: 11px;
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
   color: var(--text);
   font: inherit;
   font-weight: 400;
@@ -111,7 +111,7 @@
 .general-table {
   width: 100%;
   border-collapse: collapse;
-  background: #fff;
+  background: light-dark(#fff, #1b1b21);
   font-size: 0.88rem;
 }
 
@@ -176,7 +176,7 @@
   height: 120px;
   place-items: center;
   border-radius: 50%;
-  background: #e9e9ee;
+  background: light-dark(#e9e9ee, #2c2c35);
   color: var(--indigo);
   font-size: 2rem;
   font-weight: 700;
@@ -218,7 +218,7 @@
   gap: 0.4rem;
   padding: 0.25rem;
   border-radius: 12px;
-  background: #ececf0;
+  background: light-dark(#ececf0, #2a2a32);
 }
 
 .general-tab-list button {
@@ -276,7 +276,7 @@
 .general-member-row:hover,
 .general-member-row.selected {
   border-radius: 10px;
-  background: #f4f4f7;
+  background: light-dark(#f4f4f7, #24242b);
 }
 
 .general-member-row strong,
@@ -296,21 +296,21 @@
   align-items: center;
   padding: 0.25rem 0.55rem;
   border-radius: 999px;
-  background: #effbf5;
-  color: #0f5136;
+  background: light-dark(#effbf5, #24242b);
+  color: light-dark(#0f5136, #82edc1);
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: capitalize;
 }
 
 .general-status.status-suspended {
-  background: #fff6e5;
-  color: #815500;
+  background: light-dark(#fff6e5, #3a2f1a);
+  color: light-dark(#815500, #edc982);
 }
 
 .general-status.status-deactivated {
-  background: #fff3f0;
-  color: #7c2412;
+  background: light-dark(#fff3f0, #222229);
+  color: light-dark(#7c2412, #ed9482);
 }
 
 .general-detail-pane {
@@ -340,7 +340,7 @@
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 13px;
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
 }
 
 .general-inline-form h4 {
@@ -359,7 +359,7 @@
 
 .general-form-error {
   margin: 0;
-  color: #7c2412;
+  color: light-dark(#7c2412, #ed9482);
   font-size: 0.85rem;
 }
 

@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import type { TabKey } from '../../App';
 import { star } from '../../lib/star';
 
-const INK = '#141417';
-const LINE = '#c6c7d0';
+const INK = 'light-dark(#141417, #f1f1f4)';
+const LINE = 'light-dark(#c6c7d0, #5b5b68)';
 const GOLD = '#f5c93b';
 const RED = '#c8231b';
 
@@ -29,11 +29,11 @@ export function PageSign({ tab, unread }: { tab: TabKey; unread: number }) {
       </>);
     case 'curriculum-rag':
       return sign(26, <>
-        <circle cx="13" cy="13" r="10.5" fill="none" stroke="#e4e4ea" strokeWidth="4" />
+        <circle cx="13" cy="13" r="10.5" fill="none" stroke="light-dark(#e4e4ea, #3a3a44)" strokeWidth="4" />
         <circle cx="13" cy="13" r="10.5" fill="none" stroke={GOLD} strokeWidth="4" strokeLinecap="round" pathLength="100" strokeDasharray="75 100" transform="rotate(-90 13 13)" />
       </>);
     case 'offerings': {
-      const books: [string, number, number, number][] = [[INK, 0, 9, 24], [RED, 11, 7, 20], [GOLD, 20, 11, 25], ['#55555e', 33, 7, 21], [RED, 42, 9, 23]];
+      const books: [string, number, number, number][] = [[INK, 0, 9, 24], [RED, 11, 7, 20], [GOLD, 20, 11, 25], ['light-dark(#55555e, #8b8b97)', 33, 7, 21], [RED, 42, 9, 23]];
       return sign(52, books.map(([fill, x, w, h]) => <rect key={x} x={x} y={26 - h} width={w} height={h} rx="1.5" fill={fill} />));
     }
     case 'innovation':
@@ -44,7 +44,7 @@ export function PageSign({ tab, unread }: { tab: TabKey; unread: number }) {
     case 'outcomes':
       return sign(66, [20, 22, 11, 19, 9, 23].map((h, i) => (
         <g key={h}>
-          <rect x={i * 11} y="1" width="8" height="24" rx="3" fill="#ececf1" />
+          <rect x={i * 11} y="1" width="8" height="24" rx="3" fill="light-dark(#ececf1, #33333c)" />
           <rect x={i * 11} y={25 - h} width="8" height={h} rx="3" fill={h < 12 ? '#d7261e' : GOLD} />
         </g>
       )));

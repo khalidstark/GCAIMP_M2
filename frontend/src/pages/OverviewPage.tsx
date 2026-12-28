@@ -5,6 +5,8 @@ import type { TabKey } from '../App';
 import { Icon, type IconName } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { CouponHead } from '../components/objects/Coupon';
+import { Letters } from '../components/personal/Letters';
+import { SystemStatus } from '../components/personal/SystemStatus';
 import { PageSign } from '../components/objects/PageSign';
 import { rise } from '../lib/motion';
 import { useLoad } from '../lib/useLoad';
@@ -51,16 +53,13 @@ export function OverviewPage({ session, shortcuts = [], onNavigate }: Props) {
   }, [loaded]);
 
   const links = shortcuts.filter((s) => s.key !== 'overview');
-  const allGood = health?.status === 'ok' && health.databaseConnected;
   const coupons = (work.data?.items ?? []).slice(0, 3);
 
   return (
     <div>
       <div className="page-title">
-        <h1>{greeting()}, {session.fullName}</h1>
-        {health && (
-          <span className={allGood ? 'live' : 'live bad'}><i />{allGood ? 'Everything is running' : 'Something needs attention'}</span>
-        )}
+        <h1>{greeting()}, <Letters text={session.fullName} delay={120} /></h1>
+        {health && <SystemStatus health={health} onChecked={setHealth} />}
       </div>
       {error && <Notice notice={{ kind: 'error', problem: error }} />}
       {health && !health.databaseConnected && health.databaseError && <p className="muted">Database note: {health.databaseError}</p>}

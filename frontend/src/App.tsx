@@ -4,6 +4,9 @@ import { Icon, type IconName } from './components/Icon';
 import { Notice, type NoticeState } from './components/Notice';
 import { CardDialog } from './components/objects/CardDialog';
 import type { CardMember } from './components/objects/IdCard';
+import { Portrait } from './components/personal/Portrait';
+import { ReminderTab } from './components/personal/ReminderTab';
+import { TrashDialog } from './components/personal/TrashDialog';
 import { WelcomeCurtain } from './components/WelcomeCurtain';
 import { problemOf } from './api/component5';
 import { AuthPage } from './pages/AuthPage';
@@ -20,12 +23,16 @@ import { OverviewPage } from './pages/OverviewPage';
 import type { CurriculumViewKey } from './lib/curriculumViews';
 import type { InnovationViewKey } from './lib/innovationViews';
 import { visibleTabKeys } from './lib/roleAccess';
+import { watchPresses } from './lib/press';
+import { toggleTheme, useDark } from './lib/theme';
+import { useTrash } from './lib/trash';
 import './App.css';
 import './component5.css';
 import './component3.css';
 import './general.css';
 import './experience.css';
 import './objects.css';
+import './personal.css';
 
 export type TabKey = 'overview' | 'members' | 'curriculum' | 'curriculum-rag' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
@@ -69,10 +76,6 @@ const PAGE_TITLES: Partial<Record<TabKey, string>> = {
   accreditation: 'Accreditation',
 };
 
-function initials(name: string) {
-  return name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
-}
-
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [curriculumView, setCurriculumView] = useState<CurriculumViewKey | undefined>(undefined);
@@ -87,8 +90,12 @@ export default function App() {
   const [authNotice, setAuthNotice] = useState<NoticeState>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [welcome, setWelcome] = useState<string | null>(null);
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [openMessage, setOpenMessage] = useState<number | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const dark = useDark();
+  const trash = useTrash(session?.memberId);
   const [searchQuery, setSearchQuery] = useState('');
+  useEffect(watchPresses, []);
   const endWelcome = useCallback(() => setWelcome(null), []);
 
   /** Switches tab, optionally deep-linking into a sub-tab of Curriculum or Innovation, or a member's details. */
@@ -97,6 +104,7 @@ export default function App() {
     setActiveTab(tab);
     setCurriculumView(tab === 'curriculum' ? (view as CurriculumViewKey | undefined) : undefined);
     setOutcomesView(tab === 'outcomes' ? view : undefined);
+    setOpenMessage(tab === 'notifications' && view ? Number(view) : null);
     setOpenMember(tab === 'members' && view ? Number(view) : null);
     setInnovationView(tab === 'innovation' ? (view as InnovationViewKey | undefined) : undefined);
   }
@@ -150,9 +158,6 @@ export default function App() {
   if (visibleTabs.includes('accreditation')) tabs.push({ key: 'accreditation', label: 'Accreditation', icon: 'shield' });
 
   const activeIndex = Math.max(0, tabs.findIndex((t) => t.key === activeTab));
-  const avatarUrl = session?.profilePictureUrl && session.profilePictureUrl !== failedAvatarUrl
-    ? session.profilePictureUrl
-    : null;
 
   if (authLoading) {
     return <main className="general-auth-page"><p role="status">Checking your session…</p></main>;
@@ -220,7 +225,12 @@ export default function App() {
           ))}
         </nav>
 
-        <button type="button" className="side-item side-bottom" onClick={signOut}>
+        <button type="button" className="side-item side-bottom trash-btn" aria-haspopup="dialog" onClick={() => setTrashOpen(true)}>
+          <Icon name="trash" />
+          Trash
+          {trash.items.length > 0 && <span className="trash-count">{trash.items.length}</span>}
+        </button>
+        <button type="button" className="side-item side-out" onClick={signOut}>
           <Icon name="logout" />
           Sign out
         </button>
@@ -274,10 +284,23 @@ export default function App() {
           </div>
 
           <div className="topbar-user">
+            <button
+              type="button"
+              className="bell theme-btn"
+              aria-label={dark ? 'Use the light theme' : 'Use the dark theme'}
+              onClick={(event) => toggleTheme(event.currentTarget.getBoundingClientRect())}
+            >
+              <Icon name={dark ? 'sun' : 'moon'} />
+            </button>
             <button type="button" className="bell" aria-label="Open notifications" onClick={() => navigate('notifications')}>
               <Icon name="bell" />
               {unreadCount > 0 && <span className="bell-dot" />}
             </button>
+            <ReminderTab
+              unread={unreadCount}
+              quiet={welcome !== null || activeTab === 'notifications'}
+              onOpen={(id) => navigate('notifications', id === undefined ? undefined : String(id))}
+            />
             <button
               type="button"
               className="topbar-me"
@@ -286,15 +309,7 @@ export default function App() {
               onClick={() => avatarRef.current && setCard({ member: session, source: avatarRef.current.getBoundingClientRect() })}
             >
               <span className="avatar" ref={avatarRef}>
-                {avatarUrl ? (
-                  <img
-                    src={avatarUrl}
-                    alt={`${session.fullName} profile`}
-                    onError={() => setFailedAvatarUrl(avatarUrl)}
-                  />
-                ) : (
-                  initials(session.fullName)
-                )}
+                <Portrait name={session.fullName} idNo={session.universityIdNo} url={session.profilePictureUrl} alt={`${session.fullName} profile`} />
               </span>
               <span className="who">
                 <strong>{session.fullName}</strong>
@@ -320,13 +335,14 @@ export default function App() {
           {activeTab === 'offerings' && session && <OfferingsPage session={session} />}
           {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage key={outcomesView ?? 'default'} session={session} initialView={outcomesView} />}
           {activeTab === 'innovation' && <InnovationPage key={innovationView ?? 'default'} session={session} initialView={innovationView} />}
-          {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} onNavigate={navigate} />}
+          {activeTab === 'notifications' && session && <NotificationsPage key={openMessage ?? 'all'} initialOpen={openMessage} session={session} onCountChange={refreshUnread} onNavigate={navigate} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
           {activeTab === 'dashboards' && session && (
             <DashboardsPage session={session} onNavigate={navigate} onCountChange={refreshUnread} />
           )}
         </main>
       </div>
+      {trashOpen && <TrashDialog member={session.memberId} onClose={() => setTrashOpen(false)} />}
       {card && <CardDialog member={card.member} source={card.source} onClose={() => setCard(null)} />}
     </div>
   );

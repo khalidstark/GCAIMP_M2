@@ -4,7 +4,7 @@ import { play } from '../../lib/motion';
 import type { CoverageLevel, CurriculumMapEntryDto, OutcomeMappingDto, PloDto, ReviewMappingStatus } from '../../types/outcomes';
 
 const LEVELS: CoverageLevel[] = ['Introduced', 'Reinforced', 'Mastered'];
-const LINES = ['#c8231b', '#f5c93b', '#141417', '#8b8b95', '#b8862b'];
+const LINES = ['#c8231b', '#f5c93b', 'light-dark(#141417, #f1f1f4)', '#8b8b95', '#b8862b'];
 
 const names = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 

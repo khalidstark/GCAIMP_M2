@@ -11,6 +11,8 @@ import {
 import { Notice, type NoticeState } from '../components/Notice';
 import { SqlDataPanel } from '../components/SqlDataPanel';
 import { gcaimpApi } from '../api/gcaimp';
+import { faceStoreKey, type FaceKey } from '../components/personal/faces';
+import { writeStore } from '../lib/store';
 import { reducedMotion } from '../lib/motion';
 import { useLoad } from '../lib/useLoad';
 import type { TabKey } from '../App';
@@ -101,6 +103,22 @@ function ProfileSection({
     }
   }
 
+  /** The drawing is saved as a normal picture, and remembered here so it stays alive on this device. */
+  async function saveFace(drawing: Promise<File>, face: FaceKey) {
+    setNotice(null);
+    setUploading(true);
+    try {
+      const result = await component5Api.uploadProfilePicture(await drawing);
+      writeStore(faceStoreKey(session.universityIdNo), { face, url: result.profilePictureUrl });
+      onSessionChange({ ...session, profilePictureUrl: result.profilePictureUrl });
+      onProfileUpdated();
+    } catch (error) {
+      setNotice({ kind: 'error', problem: problemOf(error) });
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <section aria-label="My profile">
       <Notice notice={notice} onClose={() => setNotice(null)} />
@@ -108,6 +126,7 @@ function ProfileSection({
         member={{ ...(profile ?? session), profilePictureUrl: session.profilePictureUrl ?? profile?.profilePictureUrl ?? null }}
         uploading={uploading}
         onUpload={(file) => void uploadPicture(file)}
+        onFace={(file, face) => void saveFace(file, face)}
       />
     </section>
   );
@@ -549,7 +568,7 @@ export function MembersPage({ session, onSessionChange, initialMember = null, on
                         <tr key={member.memberId} className={member.accountStatus === 'Active' ? '' : 'sus'}>
                           <td>
                             <div className="pers">
-                              <MemberPhoto name={member.fullName} url={member.profilePictureUrl} />
+                              <MemberPhoto name={member.fullName} idNo={member.universityIdNo} url={member.profilePictureUrl} />
                               <div>
                                 <button type="button" className="nm" onClick={() => open(member.memberId)}>{member.fullName}</button>
                                 <small>{member.roles[0] ?? 'No role'}</small>

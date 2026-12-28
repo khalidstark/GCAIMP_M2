@@ -91,19 +91,19 @@ export function Cylinders({ measures, children }: { measures: Measure[]; childre
             <button key={m.id} type="button" className="tube" aria-pressed={m.id === current.id} aria-label={`${m.code}, ${m.instrument}: attained ${m.attained}, target ${m.target}`} onClick={() => setChosen(m.id)}>
               <svg viewBox="0 0 120 240" aria-hidden="true">
                 <defs><clipPath id={`${clip}${i}`}><path d="M33 14h54v178a14 14 0 0 1-14 14H47a14 14 0 0 1-14-14z" /></clipPath></defs>
-                <path d="M24 214h72l6 14H18z" fill="#d3d4dc" />
-                <path d="M46 206h28v9H46z" fill="#c3c4cd" />
+                <path d="M24 214h72l6 14H18z" fill="light-dark(#d3d4dc, #4a4a56)" />
+                <path d="M46 206h28v9H46z" fill="light-dark(#c3c4cd, #3f3f4a)" />
                 <g clipPath={`url(#${clip}${i})`}>
-                  <rect x="33" y="10" width="54" height="200" fill="#f1f2f6" />
+                  <rect x="33" y="10" width="54" height="200" fill="light-dark(#f1f2f6, #2b2b33)" />
                   <path className="lq2" opacity=".5" />
                   <path className="lq" />
                 </g>
-                <path d="M29 10h62M33 11v181a14 14 0 0 0 14 14h26a14 14 0 0 0 14-14V11" fill="none" stroke="#a5a6b1" strokeWidth="2.5" strokeLinecap="round" />
+                <path d="M29 10h62M33 11v181a14 14 0 0 0 14 14h26a14 14 0 0 0 14-14V11" fill="none" stroke="light-dark(#a5a6b1, #81818f)" strokeWidth="2.5" strokeLinecap="round" />
                 <path d="M42 24v160" stroke="#fff" strokeWidth="6" strokeLinecap="round" opacity=".65" />
-                {[0.2, 0.4, 0.6, 0.8].map((v) => <path key={v} d={`M74 ${level(v * top)}h11`} stroke="#77777f" strokeWidth="1.5" />)}
+                {[0.2, 0.4, 0.6, 0.8].map((v) => <path key={v} d={`M74 ${level(v * top)}h11`} stroke="light-dark(#77777f, #9a9aa6)" strokeWidth="1.5" />)}
                 <g transform={`translate(0 ${level(m.target)})`}>
-                  <rect x="27" y="-3" width="66" height="6" rx="3" fill="#141417" />
-                  <path d="M93 0l12-7v14z" fill="#141417" />
+                  <rect x="27" y="-3" width="66" height="6" rx="3" fill="light-dark(#141417, #f1f1f4)" />
+                  <path d="M93 0l12-7v14z" fill="light-dark(#141417, #f1f1f4)" />
                 </g>
               </svg>
               <span className="tag" aria-hidden="true">{m.code}</span>

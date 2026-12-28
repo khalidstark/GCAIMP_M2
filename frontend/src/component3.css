@@ -25,7 +25,7 @@
   overflow-x: auto;
   padding: 4px;
   border-radius: 22px;
-  background: #e9e9ee;
+  background: light-dark(#e9e9ee, #2c2c35);
 }
 .subtabs::before {
   content: '';
@@ -35,7 +35,7 @@
   left: calc(4px + var(--i) * (100% - 8px) / var(--n));
   width: calc((100% - 8px) / var(--n));
   border-radius: 18px;
-  background: var(--text);
+  background: var(--solid);
   transition: left 0.45s var(--spring);
 }
 .subtabs button {
@@ -90,8 +90,8 @@
   font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
-  background: #e9e9ee;
-  color: #3a3a40;
+  background: light-dark(#e9e9ee, #2c2c35);
+  color: light-dark(#3a3a40, #c9c9cf);
 }
 .status-chip::before {
   content: '';
@@ -102,10 +102,10 @@
   opacity: 0.7;
 }
 .status-chip[data-tone='lav'] { background: var(--lav-soft); color: var(--accent); }
-.status-chip[data-tone='amber'] { background: var(--amber-soft); color: #8a5a00; }
-.status-chip[data-tone='green'] { background: var(--green-soft); color: #11734f; }
-.status-chip[data-tone='red'] { background: var(--red-soft); color: #a3321c; }
-.status-chip[data-tone='grey'] { background: #e9e9ee; color: #3a3a40; }
+.status-chip[data-tone='amber'] { background: var(--amber-soft); color: light-dark(#8a5a00, #edc882); }
+.status-chip[data-tone='green'] { background: var(--green-soft); color: light-dark(#11734f, #82edc6); }
+.status-chip[data-tone='red'] { background: var(--red-soft); color: light-dark(#a3321c, #ed9482); }
+.status-chip[data-tone='grey'] { background: light-dark(#e9e9ee, #2c2c35); color: light-dark(#3a3a40, #c9c9cf); }
 
 /* Expanded detail */
 .cur-detail-grid {
@@ -137,7 +137,7 @@
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
 }
 .state-box small {
   display: block;
@@ -167,7 +167,7 @@
 .cur-facts div {
   padding: 10px 12px;
   border-radius: 12px;
-  background: #fff;
+  background: light-dark(#fff, #1b1b21);
   border: 1px solid var(--border);
 }
 .cur-facts dt {
@@ -228,7 +228,7 @@
   height: 14px;
   margin-top: 3px;
   border-radius: 50%;
-  background: var(--lav-strong);
+  background: var(--solid);
   box-shadow: 0 0 0 4px #fff;
 }
 .timeline-step[data-tone='green'] .timeline-dot { background: var(--green); }
@@ -248,7 +248,7 @@
   padding: 8px 10px;
   border-left: 3px solid var(--border);
   border-radius: 0 10px 10px 0;
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
   font-size: 13px;
   color: var(--indigo);
 }
@@ -268,7 +268,7 @@
   padding: 0.8rem 1rem;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: #fafafb;
+  background: light-dark(#fafafb, #1f1f25);
   color: var(--text);
   text-align: left;
   font: inherit;
@@ -287,7 +287,7 @@
   border-color: var(--lav-strong);
 }
 .decision-pill[aria-pressed='true'] {
-  background: #fff;
+  background: light-dark(#fff, #1b1b21);
   border-color: var(--lav-strong);
   box-shadow: 0 0 0 4px rgba(245, 201, 59, 0.15);
 }
@@ -320,7 +320,7 @@
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--amber-soft);
-  color: #5b4a1e;
+  color: light-dark(#5b4a1e, #edcf82);
 }
 .reviewer-note small {
   font-size: 12.5px;
@@ -343,7 +343,7 @@
   padding: 14px 16px;
   border-radius: 14px;
   background: var(--amber-soft);
-  color: #5b4a1e;
+  color: light-dark(#5b4a1e, #edcf82);
   animation: slide-down 0.45s var(--spring) both;
 }
 .confirm-box p {
@@ -365,7 +365,7 @@
 .sem-card {
   padding: 12px 14px;
   border-radius: 14px;
-  background: #fff;
+  background: light-dark(#fff, #1b1b21);
   border: 1px solid var(--border);
 }
 .sem-card small {
@@ -399,9 +399,9 @@
   font-size: 12px;
   font-weight: 600;
 }
-.diff-chip[data-kind='Added'] { background: var(--green-soft); color: #11734f; }
-.diff-chip[data-kind='Removed'] { background: var(--red-soft); color: #a3321c; }
-.diff-chip[data-kind='Moved'] { background: var(--amber-soft); color: #8a5a00; }
+.diff-chip[data-kind='Added'] { background: var(--green-soft); color: light-dark(#11734f, #82edc6); }
+.diff-chip[data-kind='Removed'] { background: var(--red-soft); color: light-dark(#a3321c, #ed9482); }
+.diff-chip[data-kind='Moved'] { background: var(--amber-soft); color: light-dark(#8a5a00, #edc882); }
 
 /* Keep the detail readable on narrow screens */
 @media (max-width: 900px) {
