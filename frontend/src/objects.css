@@ -496,3 +496,13 @@ dialog.card-dialog .wctl { margin-top: 26px; }
 .pill-select, .inline-select { max-width: 100%; min-width: 0; }
 :is(.pill-select, .inline-select) select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 @media (max-width: 700px) { .panel-header { flex-wrap: wrap; gap: 10px; } }
+form .btn-primary:not(.sheet-side *, .auth-card *), .sheet > .btn-primary, .desk .btn-primary:not(.sheet-side *) { justify-self: start; align-self: flex-start; width: auto; }
+
+.rag-page .rag-pill.rag-status-covered { background: var(--green-soft); color: #0d6b4a; }
+.rag-page .rag-pill:is(.rag-status-missingpiece, .rag-severity-high, .rag-severity-critical) { background: var(--red-soft); color: #a3170f; }
+.rag-page .rag-pill:is(.rag-status-partiallycovered, .rag-status-difficultymismatch, .rag-severity-medium, .rag-pill-repeat) { background: var(--amber-soft); color: #6d4d0c; }
+.rag-page .rag-pill.rag-pill-match { background: #fff; color: var(--text); }
+.rag-page .rag-material-status { color: #0d6b4a; }
+.rag-page .rag-score { background: none; color: var(--text); padding: 0; }
+.rag-page .rag-facet-quote { background: #fff; border: 0; border-radius: 8px; padding: 8px 12px; color: var(--text); }
+.rag-page :is(.rag-finding p, .rag-facet-concepts, .rag-facet-explanation, .rag-recommendation) { color: var(--text); }

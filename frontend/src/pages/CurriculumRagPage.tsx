@@ -152,8 +152,19 @@ function statusPillClass(status: string): string {
   return 'rag-status-partiallycovered';
 }
 
+const STATUS_LABELS: Record<string, string> = {
+  covered: 'Covered',
+  partiallycovered: 'Partly covered',
+  missingpiece: 'Missing',
+  missing: 'Missing',
+  difficultymismatch: 'Different difficulty',
+};
+
+const statusLabel = (status: string) => STATUS_LABELS[status.toLowerCase()] ?? status;
+
 function FindingCard({
   title,
+  status,
   description,
   recommendation,
   citations,
@@ -162,6 +173,7 @@ function FindingCard({
   severity,
 }: {
   title: string;
+  status?: string;
   description: string;
   recommendation: string;
   citations: RagCitation[];
@@ -173,6 +185,7 @@ function FindingCard({
     <article className="rag-finding">
       <div className="rag-finding-heading">
         <h4>{title}</h4>
+        {status && <span className={`rag-pill ${statusPillClass(status)}`}>{statusLabel(status)}</span>}
         {severity && <span className={`rag-pill rag-severity-${severity.toLowerCase()}`}>{severity}</span>}
       </div>
       <p>{description}</p>
@@ -182,7 +195,7 @@ function FindingCard({
             <div className="rag-facet" key={facet.partId}>
               <div className="rag-facet-heading">
                 <strong>Part {facet.partId}</strong>
-                <span className={`rag-pill ${statusPillClass(facet.status)}`}>{facet.status}</span>
+                <span className={`rag-pill ${statusPillClass(facet.status)}`}>{statusLabel(facet.status)}</span>
               </div>
               {facet.requiredConcepts.length > 0 && (
                 <p className="rag-facet-concepts">
@@ -200,10 +213,10 @@ function FindingCard({
         </div>
       )}
       {recommendation && <p className="rag-recommendation"><strong>Suggested action:</strong> {recommendation}</p>}
-      <details className="rag-evidence">
+      {citations.length > 0 && <details className="rag-evidence">
         <summary>View {citations.length} source {citations.length === 1 ? 'excerpt' : 'excerpts'}</summary>
         <CitationList citations={citations} />
-      </details>
+      </details>}
       {previouslyAssessedCitations && previouslyAssessedCitations.length > 0 && (
         <details className="rag-evidence">
           <summary>Previously assessed · {previouslyAssessedCitations.length} past-exam {previouslyAssessedCitations.length === 1 ? 'excerpt' : 'excerpts'}</summary>
@@ -280,7 +293,7 @@ function FindingsView({ evaluation }: { evaluation: CurriculumEvaluation }) {
                 <article className="rag-ilo" key={item.iloCode}>
                   <div className="rag-finding-heading">
                     <strong>{item.iloCode}</strong>
-                    <span className="rag-pill">{item.coverageStatus}</span>
+                    <span className={`rag-pill ${statusPillClass(item.coverageStatus)}`}>{statusLabel(item.coverageStatus)}</span>
                   </div>
                   <p>{item.statement}</p>
                   <p className="muted">{item.evidenceSummary}</p>
@@ -301,12 +314,13 @@ function FindingsView({ evaluation }: { evaluation: CurriculumEvaluation }) {
             <h4>{exam.examTitle}</h4>
             <span className="rag-score">{exam.score.toFixed(1)}<small> / 100</small></span>
           </div>
-          <p className="muted">{exam.summary}</p>
+          {!evaluation.summary?.includes(exam.summary) && <p className="muted">{exam.summary}</p>}
           {exam.isPartial && <p className="rag-notice">Partial report — some exam parts could not be evaluated.</p>}
           {exam.questionFindings.map((item: ExamQuestionFinding) => (
             <FindingCard
               key={item.questionNumber}
-              title={`Question ${item.questionNumber} · ${item.status}`}
+              title={`Question ${item.questionNumber}`}
+              status={item.status}
               description={`${item.questionSummary} ${item.explanation}`}
               recommendation={item.suggestedAction}
               citations={item.citations}
@@ -940,7 +954,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
             <div>
               <h3>Curriculum evaluation</h3>
             </div>
-            <span className="rag-count">{evaluations.length} reports</span>
+            <span className="rag-count">{evaluations.length} {evaluations.length === 1 ? 'report' : 'reports'}</span>
           </div>
 
           {canEvaluate && (
@@ -1065,7 +1079,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
                 >
                   {evaluations.map((evaluation) => (
                     <option key={evaluation.evaluationId} value={evaluation.evaluationId}>
-                      {new Date(evaluation.createdAt).toLocaleString()} · {evaluation.evaluationType}
+                      {new Date(evaluation.createdAt).toLocaleString()} · {EVALUATION_TYPES.find((type) => type.value === evaluation.evaluationType)?.label ?? evaluation.evaluationType}
                     </option>
                   ))}
                 </select>
@@ -1076,7 +1090,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
               <article className="rag-report">
                 <div className="rag-report-summary">
                   <div>
-                    <span className="rag-pill">{selectedEvaluation.evaluationType}</span>
+                    <span className="rag-pill">{EVALUATION_TYPES.find((type) => type.value === selectedEvaluation.evaluationType)?.label ?? selectedEvaluation.evaluationType}</span>
                     <h4>{selectedEvaluation.summary || 'Evaluation report'}</h4>
                     <p>{new Date(selectedEvaluation.createdAt).toLocaleString()} · {selectedEvaluation.status}</p>
                   </div>

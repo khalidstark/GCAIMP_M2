@@ -364,7 +364,7 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(screen.getByText('Part a')).toBeInTheDocument();
     expect(screen.getByText('Part b')).toBeInTheDocument();
     expect(screen.getByText('Covered')).toBeInTheDocument();
-    expect(screen.getByText('MissingPiece')).toBeInTheDocument();
+    expect(screen.getByText('Missing')).toBeInTheDocument();
     expect(screen.getByText(/Stack, LIFO/)).toBeInTheDocument();
     expect(screen.getByText('Evidence note:')).toBeInTheDocument();
     expect(screen.getByText(/A stack is a LIFO sequence/)).toBeInTheDocument();
