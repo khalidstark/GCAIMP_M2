@@ -604,7 +604,8 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
       if (uploadedMaterialIds.length > 0) {
         try {
           const refreshed = await refreshCourseData(uploadCourseCode);
-          if (refreshed) {
+          // An exam is what gets evaluated, so it never joins the materials it is compared with.
+          if (refreshed && String(fields.get('category')).toLowerCase() !== 'exam') {
             setMaterialSelection((current) => current.courseCode === uploadCourseCode
               ? { ...current, ids: [...new Set([...current.ids, ...uploadedMaterialIds])] }
               : current);

@@ -506,3 +506,7 @@ form .btn-primary:not(.sheet-side *, .auth-card *), .sheet > .btn-primary, .desk
 .rag-page .rag-score { background: none; color: var(--text); padding: 0; }
 .rag-page .rag-facet-quote { background: #fff; border: 0; border-radius: 8px; padding: 8px 12px; color: var(--text); }
 .rag-page :is(.rag-finding p, .rag-facet-concepts, .rag-facet-explanation, .rag-recommendation) { color: var(--text); }
+
+.rag-toast.rag-toast { background: #fff; border: 1px solid var(--border); border-left: 6px solid var(--green); border-radius: 14px; color: var(--text); box-shadow: 0 18px 50px rgb(20 20 23 / 16%); }
+.rag-toast.rag-toast-error { border-left-color: var(--red); }
+.rag-toast.rag-toast :is(p, strong, button) { color: var(--text); }

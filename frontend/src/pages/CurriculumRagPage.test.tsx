@@ -103,6 +103,34 @@ describe('CurriculumRagPage batch uploads', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('can evaluate straight after an exam is uploaded', async () => {
+    mocks.uploadMaterial.mockResolvedValueOnce({ materialId: 14 });
+    const material = (materialId: number, category: string) => ({
+      materialId, courseCode: 'CS101', category, title: `${category} ${materialId}`, fileName: 'file.pdf',
+      lectureNumber: 1, pageOrSlideCount: 1, chunkCount: 1, vectorSyncStatus: 'Done', outline: [],
+    });
+    mocks.getMaterials
+      .mockResolvedValueOnce([material(3, 'Slide')])
+      .mockResolvedValue([material(3, 'Slide'), material(14, 'Exam')]);
+    mocks.runEvaluation.mockResolvedValue({ evaluationId: 1 });
+    const user = userEvent.setup();
+    render(<CurriculumRagPage />);
+
+    await screen.findByRole('button', { name: 'Upload & index' });
+    await user.selectOptions(screen.getByLabelText('Category'), 'Exam');
+    const fileInput = screen.getByLabelText('Material files') as HTMLInputElement;
+    await user.upload(fileInput, new File(['exam'], 'final.pdf', { type: 'application/pdf' }));
+    fireEvent.submit(fileInput.closest('form')!);
+
+    await waitFor(() => expect(mocks.getMaterials).toHaveBeenCalledTimes(2));
+    const run = screen.getByRole('button', { name: 'Run evaluation' });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+
+    await waitFor(() => expect(mocks.runEvaluation).toHaveBeenCalled());
+    expect(mocks.runEvaluation.mock.calls[0][1].materialIds).toEqual([3]);
+  });
+
   it('uploads a past exam with the PastExam category', async () => {
     mocks.uploadMaterial.mockResolvedValueOnce({ materialId: 13 });
     const user = userEvent.setup();
