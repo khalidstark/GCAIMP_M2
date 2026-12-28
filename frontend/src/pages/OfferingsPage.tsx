@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { component5Api, problemOf, ROLES, type ApiProblem, type Session } from '../api/component5';
 import { gcaimpApi } from '../api/gcaimp';
+import { BookSpine } from '../components/objects/BookSpine';
 import { Notice, type NoticeState } from '../components/Notice';
 import { useLoad } from '../lib/useLoad';
 
@@ -17,10 +18,14 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
   const isInstructor = session.roles.includes(ROLES.instructor);
   const isTa = session.roles.includes(ROLES.ta);
   const [notice, setNotice] = useState<NoticeState>(null);
-  const [selectedSemester, setSelectedSemester] = useState('');
+  const [chosenSemester, setSelectedSemester] = useState<string | null>(null);
   const [taSemester, setTaSemester] = useState('');
 
   const semesters = useLoad(gcaimpApi.getSemesters, []);
+  // Opens on the semester that is running today; without one, the member picks.
+  const today = new Date().toISOString().slice(0, 10);
+  const running = (semesters.data ?? []).find((s) => String(s.StartDate).slice(0, 10) <= today && today <= String(s.EndDate).slice(0, 10));
+  const selectedSemester = chosenSemester ?? (running ? String(running.SemesterID) : '');
   const faculties = useLoad(() => component5Api.faculties(), [], isAdmin);
   const courses = useLoad(gcaimpApi.getOfferingCourses, [], isAdmin);
   const instructors = useLoad(gcaimpApi.getOfferingInstructors, [], isAdmin);
@@ -72,7 +77,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
             </select>
           </label>
           {selectedSemester && (
-            <div className="general-table-wrap">
+            <div className="general-table-wrap gx">
               {instructorOfferings.loading ? <p role="status">Loading offerings…</p> : (
                 <table className="general-table">
                   <thead>
@@ -83,7 +88,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
                   <tbody>
                     {(instructorOfferings.data ?? []).map((row, index) => (
                       <tr key={`${String(row.CourseCode)}-${String(row.SectionID)}-${index}`}>
-                        <td>{String(row.CourseCode)} — {String(row.CourseTitle)}</td>
+                        <td><div className="crs"><BookSpine courseCode={String(row.CourseCode)} /><span>{`${String(row.CourseCode)} — ${String(row.CourseTitle)}`}</span></div></td>
                         <td>{String(row.SectionID)}</td>
                         <td>{String(row.Semester ?? (selectedSemesterLabel || '—'))}</td>
                         <td>{String(row.DeliveryMode ?? '—')}</td>
@@ -123,7 +128,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
               ))}
             </select>
           </label>
-          <div className="general-table-wrap">
+          <div className="general-table-wrap gx">
             {taOfferings.loading ? <p role="status">Loading supported offerings…</p> : (
               <table className="general-table">
                 <thead>
@@ -134,7 +139,7 @@ export function OfferingsPage({ session }: OfferingsPageProps) {
                 <tbody>
                   {(taOfferings.data ?? []).map((row, index) => (
                     <tr key={`${String(row.CourseCode)}-${String(row.SectionID)}-${index}`}>
-                      <td>{String(row.CourseCode)} — {String(row.CourseTitle)}</td>
+                      <td><div className="crs"><BookSpine courseCode={String(row.CourseCode)} /><span>{`${String(row.CourseCode)} — ${String(row.CourseTitle)}`}</span></div></td>
                       <td>{String(row.SectionID)}</td>
                       <td>{String(row.Semester ?? '—')}</td>
                       <td>{String(row.InstructorName ?? '—')}</td>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { component3Api } from '../../api/component3';
 import { problemOf, type ApiProblem } from '../../api/component5';
 import { outcomesApi } from '../../api/outcomes';
+import { SkillMap } from '../objects/SkillMap';
 import type {
   AssessmentBelowTargetDto,
   AttainmentTrendDto,
@@ -9,12 +11,10 @@ import type {
   MappingStatus,
   OutcomeMappingDto,
   PloAttainmentDto,
-  PloCoverageSummaryDto,
   PloDto,
   ProgramLookupRow,
   ReviewMappingStatus,
   SemesterLookupRow,
-  UncoveredPloDto,
 } from '../../types/outcomes';
 
 interface SharedCallbacks {
@@ -34,8 +34,9 @@ export function ReviewerMappingsMapPanel({ onSuccess, onError }: SharedCallbacks
 
   const [mappings, setMappings] = useState<OutcomeMappingDto[]>([]);
   const [curriculumMap, setCurriculumMap] = useState<CurriculumMapEntryDto[]>([]);
-  const [coverageSummary, setCoverageSummary] = useState<PloCoverageSummaryDto[]>([]);
-  const [uncoveredPlos, setUncoveredPlos] = useState<UncoveredPloDto[]>([]);
+  const [plos, setPlos] = useState<PloDto[]>([]);
+  const [pending, setPending] = useState<OutcomeMappingDto[]>([]);
+  const [titles, setTitles] = useState<Map<string, string>>(new Map());
   const [flashId, setFlashId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -48,6 +49,10 @@ export function ReviewerMappingsMapPanel({ onSuccess, onError }: SharedCallbacks
           setSelectedProgramId(String(rows[0].ProgramID));
         }
       })
+      .catch((err) => onError(problemOf(err)));
+    component3Api
+      .courses()
+      .then((rows) => setTitles(new Map(rows.map((row) => [row.CourseCode, row.Title]))))
       .catch((err) => onError(problemOf(err)));
   }, [onError]);
 
@@ -67,20 +72,20 @@ export function ReviewerMappingsMapPanel({ onSuccess, onError }: SharedCallbacks
     const pid = Number(selectedProgramId);
     if (!pid) {
       setCurriculumMap([]);
-      setCoverageSummary([]);
-      setUncoveredPlos([]);
+      setPlos([]);
+      setPending([]);
       return;
     }
 
     Promise.all([
       outcomesApi.getProgramCurriculumMap(pid),
-      outcomesApi.getPloCoverageSummary(pid),
-      outcomesApi.getUncoveredPlos(pid),
+      outcomesApi.getProgramPlos(pid),
+      outcomesApi.getMappings({ programId: pid, status: 'Pending' }),
     ])
-      .then(([mapRows, summaryRows, uncoveredRows]) => {
+      .then(([mapRows, ploRows, pendingRows]) => {
         setCurriculumMap(mapRows);
-        setCoverageSummary(summaryRows);
-        setUncoveredPlos(uncoveredRows);
+        setPlos(ploRows);
+        setPending(pendingRows);
       })
       .catch((err) => onError(problemOf(err)));
   }, [selectedProgramId, onError]);
@@ -114,11 +119,25 @@ export function ReviewerMappingsMapPanel({ onSuccess, onError }: SharedCallbacks
 
   return (
     <div className="page-stack">
+      <section className="panel map-panel">
+        <div className="panel-header">
+          <h3>Curriculum map</h3>
+          <label className="pill-select">
+            <span className="muted small">Program</span>
+            <select value={selectedProgramId} onChange={(e) => setSelectedProgramId(e.target.value)} aria-label="Map of program">
+              {programs.map((p) => <option key={p.ProgramID} value={String(p.ProgramID)}>{p.Name}</option>)}
+            </select>
+          </label>
+        </div>
+        {plos.length === 0
+          ? <p className="empty">{activeProgramName} has no learning outcomes yet.</p>
+          : <SkillMap key={selectedProgramId} plos={plos} entries={curriculumMap} titles={titles} pending={pending} busyId={busyId} onReview={(id, decision) => void handleReview(id, decision)} />}
+      </section>
+
       <section className="panel">
         <div className="panel-header">
           <div>
             <h3>Outcome Mapping Review Queue</h3>
-            <span className="subnote">Approve or reject course ILO-to-PLO mappings submitted by instructors.</span>
           </div>
           <span className="row-count">{mappings.length} mappings</span>
         </div>
@@ -217,116 +236,6 @@ export function ReviewerMappingsMapPanel({ onSuccess, onError }: SharedCallbacks
         </div>
       </section>
 
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h3>Uncovered PLOs — {activeProgramName}</h3>
-            <span className="subnote">Program learning outcomes without any approved ILO mapping.</span>
-          </div>
-          <span className="row-count">{uncoveredPlos.length} uncovered</span>
-        </div>
-
-        {uncoveredPlos.length === 0 ? (
-          <p className="empty">Every PLO in {activeProgramName} has at least one approved mapping.</p>
-        ) : (
-          <div className="uncovered-list">
-            {uncoveredPlos.map((plo) => (
-              <div key={plo.ploCode} className="uncovered-card">
-                <strong>{plo.ploCode}</strong>
-                <p>{plo.statement}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h3>PLO Coverage Summary — {activeProgramName}</h3>
-            <span className="subnote">Counts of distinct courses covering each PLO (approved mappings).</span>
-          </div>
-          <span className="row-count">{coverageSummary.length} PLOs</span>
-        </div>
-
-        {coverageSummary.length === 0 ? (
-          <p className="empty">No PLOs found for {activeProgramName}.</p>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>PLO</th>
-                  <th>Statement</th>
-                  <th className="num">Introduced</th>
-                  <th className="num">Reinforced</th>
-                  <th className="num">Mastered</th>
-                  <th className="num">Assessment Points</th>
-                </tr>
-              </thead>
-              <tbody>
-                {coverageSummary.map((row) => (
-                  <tr key={row.ploCode}>
-                    <td><strong>{row.ploCode}</strong></td>
-                    <td className="statement-cell">{row.statement}</td>
-                    <td className="num">{row.introducedCourses}</td>
-                    <td className="num">{row.reinforcedCourses}</td>
-                    <td className="num">{row.masteredCourses}</td>
-                    <td className="num">{row.assessmentPoints}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h3>Program Curriculum Map — {activeProgramName}</h3>
-            <span className="subnote">Complete ILO-to-PLO alignment across all courses in the program.</span>
-          </div>
-          <span className="row-count">{curriculumMap.length} entries</span>
-        </div>
-
-        {curriculumMap.length === 0 ? (
-          <p className="empty">No curriculum map entries exist for {activeProgramName} yet.</p>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>PLO</th>
-                  <th>Course</th>
-                  <th>ILO</th>
-                  <th>Coverage</th>
-                  <th>Assessment Point</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {curriculumMap.map((entry, idx) => (
-                  <tr key={`${entry.ploCode}-${entry.courseCode}-${entry.iloCode}-${idx}`}>
-                    <td className="statement-cell">
-                      <strong>{entry.ploCode}</strong>
-                      <span className="subnote">{entry.ploStatement}</span>
-                    </td>
-                    <td><strong>{entry.courseCode}</strong></td>
-                    <td className="statement-cell">
-                      <strong>{entry.iloCode}</strong>
-                      <span className="subnote">{entry.iloStatement}</span>
-                    </td>
-                    <td>{entry.coverageLevel}</td>
-                    <td>{entry.isAssessmentPoint ? <span className="badge-point">Yes</span> : 'No'}</td>
-                    <td><span className={statusClass(entry.mappingStatus)}>{entry.mappingStatus}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </div>
   );
 }

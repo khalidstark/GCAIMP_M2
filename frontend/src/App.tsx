@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { component5Api, ROLES, type Session } from './api/component5';
 import { Icon, type IconName } from './components/Icon';
 import { Notice, type NoticeState } from './components/Notice';
-import { PageBanner } from './components/PageBanner';
+import { CardDialog } from './components/objects/CardDialog';
+import type { CardMember } from './components/objects/IdCard';
 import { WelcomeCurtain } from './components/WelcomeCurtain';
 import { problemOf } from './api/component5';
 import { AuthPage } from './pages/AuthPage';
@@ -24,6 +25,7 @@ import './component5.css';
 import './component3.css';
 import './general.css';
 import './experience.css';
+import './objects.css';
 
 export type TabKey = 'overview' | 'members' | 'curriculum' | 'curriculum-rag' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
@@ -55,6 +57,18 @@ const TAB_KEYWORDS: Record<TabKey, string[]> = {
   accreditation: ['accreditation', 'reviews', 'abet', 'audit'],
 };
 
+/** Dashboards and Overview bring their own heading. */
+const PAGE_TITLES: Partial<Record<TabKey, string>> = {
+  members: 'Members',
+  curriculum: 'Curriculum',
+  'curriculum-rag': 'AI Evaluation',
+  offerings: 'Offerings',
+  innovation: 'Innovation',
+  outcomes: 'Learning outcomes',
+  notifications: 'Notifications',
+  accreditation: 'Accreditation',
+};
+
 function initials(name: string) {
   return name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 }
@@ -63,6 +77,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [curriculumView, setCurriculumView] = useState<CurriculumViewKey | undefined>(undefined);
   const [innovationView, setInnovationView] = useState<InnovationViewKey | undefined>(undefined);
+  const [outcomesView, setOutcomesView] = useState<string | undefined>(undefined);
+  const [openMember, setOpenMember] = useState<number | null>(null);
+  const [card, setCard] = useState<{ member: CardMember; source: DOMRect } | null>(null);
+  const avatarRef = useRef<HTMLSpanElement>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [authLoading, setAuthLoading] = useState(true);
@@ -73,11 +91,13 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const endWelcome = useCallback(() => setWelcome(null), []);
 
-  /** Switches tab, optionally deep-linking into a sub-tab of Curriculum or Innovation. */
-  function navigate(tab: TabKey, view?: CurriculumViewKey | InnovationViewKey) {
+  /** Switches tab, optionally deep-linking into a sub-tab of Curriculum or Innovation, or a member's details. */
+  function navigate(tab: TabKey, view?: string) {
     if (tab !== activeTab) window.scrollTo({ top: 0, behavior: 'instant' });
     setActiveTab(tab);
     setCurriculumView(tab === 'curriculum' ? (view as CurriculumViewKey | undefined) : undefined);
+    setOutcomesView(tab === 'outcomes' ? view : undefined);
+    setOpenMember(tab === 'members' && view ? Number(view) : null);
     setInnovationView(tab === 'innovation' ? (view as InnovationViewKey | undefined) : undefined);
   }
 
@@ -258,29 +278,37 @@ export default function App() {
               <Icon name="bell" />
               {unreadCount > 0 && <span className="bell-dot" />}
             </button>
-            <span className="avatar">
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={`${session.fullName} profile`}
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
-                />
-              ) : (
-                initials(session.fullName)
-              )}
-            </span>
-            <div>
-              <strong>{session.fullName}</strong>
-              <span>{session.roles[0] ?? 'Academic Member'}</span>
-            </div>
+            <button
+              type="button"
+              className="topbar-me"
+              aria-haspopup="dialog"
+              title="Show my ID card"
+              onClick={() => avatarRef.current && setCard({ member: session, source: avatarRef.current.getBoundingClientRect() })}
+            >
+              <span className="avatar" ref={avatarRef}>
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={`${session.fullName} profile`}
+                    onError={() => setFailedAvatarUrl(avatarUrl)}
+                  />
+                ) : (
+                  initials(session.fullName)
+                )}
+              </span>
+              <span className="who">
+                <strong>{session.fullName}</strong>
+                <span>{session.roles[0] ?? 'Academic Member'}</span>
+              </span>
+            </button>
           </div>
         </header>
 
         <Notice notice={notice} onClose={() => setNotice(null)} />
         <main className="page-enter" key={activeTab}>
-          {activeTab !== 'dashboards' && <PageBanner tab={activeTab} fullName={session.fullName} />}
-          {activeTab === 'overview' && <OverviewPage shortcuts={tabs} onNavigate={(tab) => navigate(tab)} />}
-          {activeTab === 'members' && <MembersPage session={session} onSessionChange={setSession} />}
+          {PAGE_TITLES[activeTab] && <div className="page-title"><h1>{PAGE_TITLES[activeTab]}</h1></div>}
+          {activeTab === 'overview' && <OverviewPage session={session} shortcuts={tabs} onNavigate={navigate} />}
+          {activeTab === 'members' && <MembersPage key={openMember ?? 'me'} session={session} onSessionChange={setSession} initialMember={openMember} onNavigate={navigate} />}
           {activeTab === 'curriculum' && (
             <CurriculumPage
               session={session}
@@ -290,15 +318,16 @@ export default function App() {
           )}
           {activeTab === 'curriculum-rag' && <CurriculumRagPage session={session} />}
           {activeTab === 'offerings' && session && <OfferingsPage session={session} />}
-          {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage session={session} />}
+          {activeTab === 'outcomes' && session && canAccessOutcomes && <OutcomesPage key={outcomesView ?? 'default'} session={session} initialView={outcomesView} />}
           {activeTab === 'innovation' && <InnovationPage key={innovationView ?? 'default'} session={session} initialView={innovationView} />}
-          {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} />}
+          {activeTab === 'notifications' && session && <NotificationsPage session={session} onCountChange={refreshUnread} onNavigate={navigate} />}
           {activeTab === 'accreditation' && roles.includes(ROLES.reviewer) && <AccreditationPage />}
           {activeTab === 'dashboards' && session && (
             <DashboardsPage session={session} onNavigate={navigate} onCountChange={refreshUnread} />
           )}
         </main>
       </div>
+      {card && <CardDialog member={card.member} source={card.source} onClose={() => setCard(null)} />}
     </div>
   );
 }

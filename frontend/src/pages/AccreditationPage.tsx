@@ -1,9 +1,61 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { component5Api, problemOf } from '../api/component5';
 import { Notice, type NoticeState } from '../components/Notice';
+import { formatDate } from '../lib/format';
+import { reducedMotion } from '../lib/motion';
+import { star } from '../lib/star';
 import type { SqlRow } from '../types/gcaimp';
 
 const STATUSES = ['Open', 'In Progress', 'Submitted', 'Closed'];
+
+/** How far the edge of the certificate is drawn. It follows the review's status. */
+const PROGRESS: Record<string, number> = { Open: 0.12, 'In Progress': 0.45, Submitted: 0.8, Closed: 1 };
+
+const DECISIONS: Record<string, { label: string; tone: string; edge: string }> = {
+  Accredited: { label: 'Accredited', tone: 'green', edge: 'var(--green)' },
+  'Conditionally Accredited': { label: 'With conditions', tone: 'amber', edge: 'var(--amber)' },
+  'Not Accredited': { label: 'Not accredited', tone: 'red', edge: 'var(--red)' },
+};
+
+function Seal({ decision }: { decision: string }) {
+  if (!decision) return null;
+  const good = decision === 'Accredited';
+  const mark = good ? 'M11 17.5l4 4 8-8.5' : decision === 'Not Accredited' ? 'M12 12l10 10M22 12L12 22' : 'M17 10v8M17 23v.1';
+  return (
+    <svg className="sealr" viewBox="0 0 34 34" aria-hidden="true">
+      <path d={star(17, 17, 17, 15, 16)} fill={good ? '#f5c93b' : '#d3d4dd'} />
+      <path d={mark} fill="none" stroke="#141417" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The column is free text: "6-year", "4 years" and "4" all mean the same kind of thing. */
+function cycle(value: string) {
+  const years = /^(\d+)(?:[ -]?years?)?$/i.exec(value.trim())?.[1];
+  return years ? `every ${years} ${years === '1' ? 'year' : 'years'}` : value;
+}
+
+function Certificate({ review, open, onUpdate }: { review: SqlRow; open: boolean; onUpdate: () => void }) {
+  const status = String(review.Status);
+  const decision = String(review.Decision ?? '');
+  const look = DECISIONS[decision];
+  const kind = [review.ReviewType && `${review.ReviewType} review`, cycle(String(review.ReviewCycle ?? ''))].filter(Boolean).join(', ');
+  return (
+    <article className={open ? 'cert picked' : 'cert'} style={{ '--k': PROGRESS[status] ?? 0, '--ec': look?.edge ?? 'var(--amber)' } as CSSProperties}>
+      <svg className="edge" aria-hidden="true"><rect className="go0" /><rect className="go1" pathLength="1" /></svg>
+      <Seal decision={decision} />
+      <b>{review.ProgramName}</b>
+      <span className="x">{review.AccreditingBody}</span>
+      {kind && <span className="x">{kind}</span>}
+      {review.SubmissionDate && <span className="x">Submitted {formatDate(day(review.SubmissionDate))}</span>}
+      <span className="ft">
+        <span className={`chip ${look?.tone ?? ''}`}>{look?.label ?? status}</span>
+        {review.NextReviewDue ? `Next due ${formatDate(day(review.NextReviewDue))}` : 'No next date'}
+      </span>
+      <button type="button" className="btn btn-ghost sm" onClick={onUpdate}>Update</button>
+    </article>
+  );
+}
 
 function day(value: unknown) {
   return value ? String(value).slice(0, 10) : '—';
@@ -14,7 +66,8 @@ export function AccreditationPage() {
   const [reviews, setReviews] = useState<SqlRow[]>([]);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [editing, setEditing] = useState<SqlRow | null>(null);
-  const [flashId, setFlashId] = useState<number | null>(null);
+  const [opening, setOpening] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
 
   const loadReviews = useCallback(() => {
     component5Api.reviews().then(setReviews).catch((err) => setNotice({ kind: 'error', problem: problemOf(err) }));
@@ -27,8 +80,8 @@ export function AccreditationPage() {
 
   function done(text: string) {
     setNotice({ kind: 'success', text });
-    setFlashId(editing ? Number(editing.ReviewID) : null);
     setEditing(null);
+    setOpening(false);
     loadReviews();
   }
 
@@ -38,60 +91,43 @@ export function AccreditationPage() {
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
 
-      <OpenReviewForm programs={programs} onDone={done} onError={(problem) => setNotice({ kind: 'error', problem })} />
+      <div className="note-tools">
+        <span className="muted">{reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}</span>
+        <button type="button" className="btn btn-primary" aria-expanded={opening} onClick={() => setOpening((value) => !value)}>Open a review</button>
+      </div>
 
-      {editing && (
-        <UpdateReviewForm
-          key={String(editing.ReviewID)}
-          review={editing}
-          onCancel={() => setEditing(null)}
-          onDone={done}
-          onError={(problem) => setNotice({ kind: 'error', problem })}
-        />
-      )}
+      {opening && <OpenReviewForm programs={programs} onDone={done} onError={(problem) => setNotice({ kind: 'error', problem })} />}
 
-      <section className="panel">
-        <div className="panel-header">
-          <h3>All reviews</h3>
-          <span className="row-count">{reviews.length} reviews</span>
-        </div>
-        {reviews.length === 0 ? (
-          <p className="empty">No accreditation reviews yet. Open the first one above.</p>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Program</th>
-                  <th>Body</th>
-                  <th>Type / cycle</th>
-                  <th>Status</th>
-                  <th>Decision</th>
-                  <th>Submitted</th>
-                  <th>Next due</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {reviews.map((r) => (
-                  <tr key={String(r.ReviewID)} className={Number(r.ReviewID) === flashId ? 'flash' : ''}>
-                    <td>{r.ReviewID}</td>
-                    <td>{r.ProgramName}</td>
-                    <td>{r.AccreditingBody}</td>
-                    <td>{[r.ReviewType, r.ReviewCycle].filter(Boolean).join(' · ') || '—'}</td>
-                    <td><span className={`status status-${String(r.Status).toLowerCase().replace(' ', '-')}`}>{r.Status}</span></td>
-                    <td>{r.Decision ?? '—'}</td>
-                    <td>{day(r.SubmissionDate)}</td>
-                    <td>{day(r.NextReviewDue)}</td>
-                    <td><button type="button" className="btn btn-ghost" onClick={() => setEditing(r)}>Update</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      <div ref={formRef}>
+        {editing && (
+          <UpdateReviewForm
+            key={String(editing.ReviewID)}
+            review={editing}
+            onCancel={() => setEditing(null)}
+            onDone={done}
+            onError={(problem) => setNotice({ kind: 'error', problem })}
+          />
         )}
-      </section>
+      </div>
+
+      <div className="gx">
+        <section className="lstage" aria-label="All reviews">
+          {reviews.length === 0 && <p className="none">No accreditation reviews yet.</p>}
+          <div className="certs">
+            {reviews.map((review) => (
+              <Certificate
+                key={String(review.ReviewID)}
+                review={review}
+                open={editing?.ReviewID === review.ReviewID}
+                onUpdate={() => {
+                  setEditing(review);
+                  formRef.current?.scrollIntoView?.({ block: 'center', behavior: reducedMotion() ? 'instant' : 'smooth' });
+                }}
+              />
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ROLES, type ApiProblem, type Session } from '../api/component5';
 import { Notice, type NoticeState } from '../components/Notice';
 import {
@@ -22,7 +22,7 @@ interface SubTabDef {
   label: string;
 }
 
-export function OutcomesPage({ session }: { session: Session }) {
+export function OutcomesPage({ session, initialView }: { session: Session; initialView?: string }) {
   const isInstructor = session.roles.includes(ROLES.instructor);
   const isReviewer = session.roles.includes(ROLES.reviewer);
 
@@ -30,21 +30,21 @@ export function OutcomesPage({ session }: { session: Session }) {
     const tabs: SubTabDef[] = [];
     if (isInstructor) {
       tabs.push(
-        { key: 'instructor-ilos', label: 'Course ILOs & Mapping' },
-        { key: 'instructor-assessments', label: 'Assessments & Corrective Actions' },
+        { key: 'instructor-ilos', label: 'Outcomes and mapping' },
+        { key: 'instructor-assessments', label: 'Results' },
       );
     }
     if (isReviewer) {
       tabs.push(
-        { key: 'reviewer-mappings', label: 'Mapping Review & Curriculum Map' },
-        { key: 'reviewer-attainment', label: 'PLO Attainment & Trends' },
+        { key: 'reviewer-mappings', label: 'Curriculum map' },
+        { key: 'reviewer-attainment', label: 'Attainment' },
       );
     }
     return tabs;
   }, [isInstructor, isReviewer]);
 
   const [subTab, setSubTab] = useState<OutcomesSubTab>(
-    availableTabs[0]?.key ?? 'instructor-ilos',
+    availableTabs.find((t) => t.key === initialView)?.key ?? availableTabs[0]?.key ?? 'instructor-ilos',
   );
   const [jumpCourseCode, setJumpCourseCode] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<NoticeState>(null);
@@ -73,7 +73,12 @@ export function OutcomesPage({ session }: { session: Session }) {
       <h2 className="sr-only">Outcomes &amp; Attainment</h2>
 
       {availableTabs.length > 1 && (
-        <div className="subtabs" role="tablist" aria-label="Outcomes sections">
+        <div
+          className="subtabs"
+          role="tablist"
+          aria-label="Outcomes sections"
+          style={{ '--n': availableTabs.length, '--i': availableTabs.findIndex((t) => t.key === subTab) } as CSSProperties}
+        >
           {availableTabs.map((tab) => (
             <button
               key={tab.key}

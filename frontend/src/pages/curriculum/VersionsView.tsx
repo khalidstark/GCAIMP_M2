@@ -38,9 +38,9 @@ export function VersionsView() {
   };
 
   const items: KpiItem[] = [
-    { key: 'Draft', label: 'Drafts to approve', value: counts.Draft, icon: 'clock', tone: 'amber', hint: 'Waiting for your approval' },
-    { key: 'Active', label: 'Active', value: counts.Active, icon: 'check', tone: 'green', hint: 'One per program' },
-    { key: 'Archived', label: 'Archived', value: counts.Archived, icon: 'layers', tone: 'lav', hint: 'Superseded versions' },
+    { key: 'Draft', label: 'Drafts to approve', value: counts.Draft },
+    { key: 'Active', label: 'Active', value: counts.Active },
+    { key: 'Archived', label: 'Archived', value: counts.Archived },
   ];
 
   const visible = rows.filter((r) => filter === 'all' || r.Status === filter);

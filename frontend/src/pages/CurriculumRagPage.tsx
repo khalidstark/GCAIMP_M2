@@ -132,6 +132,18 @@ function CitationList({ citations }: { citations: RagCitation[] }) {
   );
 }
 
+function ScoreRing({ score }: { score: number }) {
+  return (
+    <div className="score-ring" role="img" aria-label={`Overall score: ${score}`}>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="44" />
+        <circle className="go" cx="50" cy="50" r="44" pathLength="1" style={{ strokeDasharray: `${Math.min(100, Math.max(0, score)) / 100} 2` }} />
+      </svg>
+      <strong>{score.toFixed(1)}<small>of 100</small></strong>
+    </div>
+  );
+}
+
 function statusPillClass(status: string): string {
   const normalized = status.toLowerCase();
   if (normalized === 'covered') return 'rag-status-covered';
@@ -705,9 +717,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
     <div className="page-stack rag-page">
       <section className="rag-hero">
         <div>
-          <p className="eyebrow">Curriculum intelligence</p>
           <h2>Course materials &amp; evidence</h2>
-          <p>Manage indexed learning materials, review course evaluations, and trace findings to their source excerpts.</p>
         </div>
         <label className="rag-course-picker">
           <span>Active course</span>
@@ -774,7 +784,6 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
         <section className="panel rag-panel">
           <div className="panel-header rag-panel-header">
             <div>
-              <p className="eyebrow">Knowledge base</p>
               <h3>Course materials</h3>
               <p className="muted">PDF, PowerPoint, Word, text, and Markdown · up to 50 MB each</p>
             </div>
@@ -929,9 +938,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
         <section className="panel rag-panel">
           <div className="panel-header rag-panel-header">
             <div>
-              <p className="eyebrow">Quality review</p>
               <h3>Curriculum evaluation</h3>
-              <p className="muted">Run an evidence-backed review and inspect prior results.</p>
             </div>
             <span className="rag-count">{evaluations.length} reports</span>
           </div>
@@ -1074,10 +1081,7 @@ export function CurriculumRagPage({ session }: CurriculumRagPageProps) {
                     <p>{new Date(selectedEvaluation.createdAt).toLocaleString()} · {selectedEvaluation.status}</p>
                   </div>
                   {selectedEvaluation.overallScore !== null && (
-                    <div className="rag-score-card" aria-label={`Overall score: ${selectedEvaluation.overallScore}`}>
-                      <strong>{selectedEvaluation.overallScore.toFixed(1)}</strong>
-                      <span>out of 100</span>
-                    </div>
+                    <ScoreRing key={selectedEvaluation.evaluationId} score={selectedEvaluation.overallScore} />
                   )}
                 </div>
                 <FindingsView evaluation={selectedEvaluation} />

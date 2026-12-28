@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { use, useState, type FormEvent } from 'react';
 import { component4Api } from '../../api/component4';
 import { problemOf } from '../../api/component5';
 import type { NoticeState } from '../../components/Notice';
+import { DecisionIcon } from '../../components/objects/DecisionMark';
+import { DecisionPreview } from '../../lib/decisionPreview';
 import { LIMITS, validateComments } from '../../lib/validation';
 import type { InitiativeDecision } from '../../types/component4';
 
@@ -26,8 +28,14 @@ interface Props {
  */
 export function InitiativeDecisionForm({ initiativeId, onNotice, onDecided }: Props) {
   const [decision, setDecision] = useState<InitiativeDecision | null>(null);
+  const preview = use(DecisionPreview);
   const [comments, setComments] = useState('');
   const [busy, setBusy] = useState(false);
+
+  function choose(option: InitiativeDecision | null) {
+    setDecision(option);
+    preview(option);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -53,7 +61,7 @@ export function InitiativeDecisionForm({ initiativeId, onNotice, onDecided }: Pr
   return (
     <form className="form-grid decision-form" onSubmit={submit} aria-label="Decide on initiative">
       <div className="span-all">
-        <p className="eyebrow">Your decision</p>
+        <h3 className="side-title">Your decision</h3>
         <div className="decision-pills" role="group" aria-label="Decision">
           {OPTIONS.map((option) => (
             <button
@@ -62,8 +70,9 @@ export function InitiativeDecisionForm({ initiativeId, onNotice, onDecided }: Pr
               className="decision-pill"
               data-decision={option}
               aria-pressed={decision === option}
-              onClick={() => setDecision(option)}
+              onClick={() => choose(option)}
             >
+              <DecisionIcon decision={option} />
               <strong>{option}</strong>
               <span>{HINTS[option]}</span>
             </button>
@@ -72,7 +81,7 @@ export function InitiativeDecisionForm({ initiativeId, onNotice, onDecided }: Pr
       </div>
 
       <label className="span-all">
-        Comments (optional, but recommended for Returned and Rejected)
+        Comments (optional)
         <textarea
           rows={3}
           maxLength={LIMITS.comments}

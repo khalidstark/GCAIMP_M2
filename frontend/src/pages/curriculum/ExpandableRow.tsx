@@ -1,5 +1,6 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { use, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
+import { DeskContext } from '../../lib/desk';
 
 interface Props {
   index: number;
@@ -15,11 +16,15 @@ interface Props {
 
 /**
  * A row in the dashboard's faculty-list style. The details mount the first time the row opens
- * and stay mounted afterwards, so closing and reopening does not refetch.
+ * and stay mounted afterwards, so closing and reopening does not refetch. Inside a Desk the desk
+ * decides which row is open.
  */
 export function ExpandableRow({ index, kicker, title, meta, trailing, expandable = true, flash = false, children }: Props) {
-  const [open, setOpen] = useState(false);
-  const [opened, setOpened] = useState(false);
+  const desk = use(DeskContext);
+  const [openHere, setOpenHere] = useState(false);
+  const open = expandable && (desk ? desk.open === kicker : openHere);
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
   const className = ['faculty-row', 'cur-row', open && 'open', !expandable && 'static', flash && 'flash']
     .filter(Boolean)
     .join(' ');
@@ -51,10 +56,7 @@ export function ExpandableRow({ index, kicker, title, meta, trailing, expandable
         type="button"
         className="faculty-main"
         aria-expanded={open}
-        onClick={() => {
-          setOpened(true);
-          setOpen((value) => !value);
-        }}
+        onClick={() => (desk ? desk.toggle(kicker) : setOpenHere((value) => !value))}
       >
         {main}
       </button>

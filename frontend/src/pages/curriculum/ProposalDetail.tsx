@@ -1,12 +1,16 @@
-import type { ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { component3Api } from '../../api/component3';
 import { Notice } from '../../components/Notice';
-import { StatusChip } from '../../components/StatusChip';
-import { formatDateTime } from '../../lib/format';
+import { DecisionMark } from '../../components/objects/DecisionMark';
+import { DecisionPreview } from '../../lib/decisionPreview';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { deriveStatus, type ProposalStatus } from '../../lib/proposalStatus';
 import { useLoad } from '../../lib/useLoad';
-import type { ApprovalRecordRow, ProposalHistory } from '../../types/component3';
+import { wordDiff } from '../../lib/wordDiff';
+import type { ApprovalRecordRow, Decision, DecisionLevel, ProposalHistory } from '../../types/component3';
 import { Timeline } from './Timeline';
+
+const LEVELS: [DecisionLevel, string][] = [['Reviewer', 'Curriculum Reviewer'], ['Dean', 'Dean'], ['University', 'University Management']];
 
 export interface DetailContext {
   history: ProposalHistory;
@@ -18,14 +22,17 @@ interface Props {
   proposalId: number;
   /** Change this to reload the history after a decision or revision. */
   revision: number;
+  /** The level the viewer decides at. Their box on the sheet previews the choice. */
+  level?: DecisionLevel;
   actions?: (context: DetailContext) => ReactNode;
 }
 
 /**
- * Everything a role needs to judge a proposal: the state change, the rationale, the approval
- * timeline and the audit trail. Role-specific actions are passed in through `actions`.
+ * A proposal as one sheet: what changes, why, and a box for each of the three decision levels.
+ * Role-specific actions are passed in through `actions`; the complete history folds out below.
  */
-export function ProposalDetail({ proposalId, revision, actions }: Props) {
+export function ProposalDetail({ proposalId, revision, level, actions }: Props) {
+  const [preview, setPreview] = useState<Decision | null>(null);
   const history = useLoad(() => component3Api.proposalHistory(proposalId), [proposalId, revision]);
 
   if (history.error) {
@@ -44,34 +51,58 @@ export function ProposalDetail({ proposalId, revision, actions }: Props) {
     submissionDate: proposal.SubmissionDate,
   });
 
+  const diff = wordDiff(proposal.CurrentStateSummary ?? '', proposal.ProposedStateSummary ?? '');
+
   return (
-    <div className="cur-detail-grid">
-      <div className="cur-detail-main">
-        <div className="state-pair">
-          <div className="state-box">
-            <small>Current state</small>
-            <p>{proposal.CurrentStateSummary || 'Not described'}</p>
-          </div>
-          <div className="state-box is-proposed">
-            <small>Proposed state</small>
-            <p>{proposal.ProposedStateSummary || 'Not described'}</p>
-          </div>
+    <DecisionPreview value={setPreview}>
+      <div className={level && actions ? 'sheet-area with-side' : 'sheet-area'}>
+        <div className="gx">
+          <article className="paper">
+            <h2>{proposal.Title}</h2>
+            <p className="by">
+              {proposal.ModificationType} to {proposal.CourseCode} {proposal.CourseTitle}, {proposal.ProgramName} {proposal.VersionLabel}.
+              {' '}Sent by {proposal.ProposerName} on {formatDate(proposal.SubmissionDate)}.
+              {proposal.AssessmentID && ` Based on assessment #${proposal.AssessmentID}.`}
+            </p>
+            <p className="why">{proposal.Rationale}</p>
+            <div className="diff">
+              <div>
+                <b>Now</b>
+                {proposal.CurrentStateSummary
+                  ? diff.before.map((part, i) => <Fragment key={i}>{i > 0 && ' '}{part.changed ? <del>{part.text}</del> : part.text}</Fragment>)
+                  : 'Not described'}
+              </div>
+              <div>
+                <b>Proposed</b>
+                {proposal.ProposedStateSummary
+                  ? diff.after.map((part, i) => <Fragment key={i}>{i > 0 && ' '}{part.changed ? <ins>{part.text}</ins> : part.text}</Fragment>)
+                  : 'Not described'}
+              </div>
+            </div>
+            <div className="slip">
+              {LEVELS.map(([key, name]) => {
+                const record = approvalHistory.findLast((entry) => entry.DecisionLevel === key);
+                const mine = key === level && Boolean(actions);
+                return (
+                  <div key={key} className={mine ? 'box mine' : 'box'}>
+                    {name}
+                    {mine && preview
+                      ? <DecisionMark decision={preview} by="Not recorded yet" preview />
+                      : record && <DecisionMark decision={record.Decision} by={record.Approver} date={record.DecisionDate} />}
+                  </div>
+                );
+              })}
+            </div>
+          </article>
         </div>
 
-        <h4>Rationale</h4>
-        <p className="cur-rationale">{proposal.Rationale}</p>
+        {actions && <div className="sheet-side">{actions({ history: history.data, status, latest })}</div>}
 
-        <dl className="cur-facts">
-          <div><dt>Course</dt><dd>{proposal.CourseCode} · {proposal.CourseTitle}</dd></div>
-          <div><dt>Program</dt><dd>{proposal.ProgramName}</dd></div>
-          <div><dt>Curriculum</dt><dd>{proposal.VersionLabel} · {proposal.AcademicYear}</dd></div>
-          <div><dt>Linked assessment</dt><dd>{proposal.AssessmentID ? `#${proposal.AssessmentID}` : 'None'}</dd></div>
-        </dl>
-
-        {auditTrail.length > 0 && (
-          <>
-            <h4>Audit trail</h4>
-            <ul className="audit-list">
+        <details>
+          <summary>Full history</summary>
+          <Timeline proposal={proposal} history={approvalHistory} />
+          {auditTrail.length > 0 && (
+            <ul className="audit-list" aria-label="Audit trail">
               {auditTrail.map((entry) => (
                 <li key={entry.LogID}>
                   <span>{entry.ChangeSummary}</span>
@@ -79,20 +110,9 @@ export function ProposalDetail({ proposalId, revision, actions }: Props) {
                 </li>
               ))}
             </ul>
-          </>
-        )}
+          )}
+        </details>
       </div>
-
-      <div className="cur-detail-side">
-        <div className="cur-status-line">
-          <span className="muted small">Status</span>
-          <StatusChip label={status.label} tone={status.tone} />
-        </div>
-        <h4>Approval timeline</h4>
-        <Timeline proposal={proposal} history={approvalHistory} />
-      </div>
-
-      {actions && <div className="cur-detail-actions">{actions({ history: history.data, status, latest })}</div>}
-    </div>
+    </DecisionPreview>
   );
 }

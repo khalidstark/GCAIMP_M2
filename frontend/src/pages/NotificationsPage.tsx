@@ -2,22 +2,36 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { component5Api, problemOf, ROLES, type Session } from '../api/component5';
 import { Icon } from '../components/Icon';
 import { Notice, type NoticeState } from '../components/Notice';
+import type { TabKey } from '../App';
+import { formatDate } from '../lib/format';
 import type { SqlRow } from '../types/gcaimp';
 
 const TARGET_ROLES = [ROLES.instructor, ROLES.ta, ROLES.dean, ROLES.management, ROLES.reviewer];
 
-function formatDate(value: unknown) {
-  return new Date(String(value)).toLocaleString('en-GB', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
+/** The page a message is about. General messages stay on their own. */
+function relatedPage(category: string, text: string, roles: readonly string[]): { tab: TabKey; view?: string; label: string } | null {
+  if (category === 'Training') return { tab: 'innovation', view: 'training', label: 'Open training' };
+  if (category === 'Approval') {
+    if (/initiative/i.test(text)) return { tab: 'innovation', label: 'Open initiatives' };
+    return { tab: 'curriculum', view: roles.includes(ROLES.instructor) ? 'my-proposals' : undefined, label: 'Open proposals' };
+  }
+  if (/proposals? .*review/i.test(text) && roles.includes(ROLES.reviewer)) return { tab: 'curriculum', view: 'review', label: 'Open the review queue' };
+  return null;
 }
 
-export function NotificationsPage({ session, onCountChange }: { session: Session; onCountChange: () => void }) {
+interface Props {
+  session: Session;
+  onCountChange: () => void;
+  onNavigate?: (tab: TabKey, view?: string) => void;
+}
+
+export function NotificationsPage({ session, onCountChange, onNavigate }: Props) {
   const [rows, setRows] = useState<SqlRow[]>([]);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<NoticeState>(null);
-  const [popping, setPopping] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [writing, setWriting] = useState(false);
 
   const load = useCallback(() => {
     component5Api
@@ -29,75 +43,78 @@ export function NotificationsPage({ session, onCountChange }: { session: Session
 
   useEffect(load, [load]);
 
-  async function markRead(id: number) {
-    setPopping(id);
-    window.setTimeout(() => setPopping(null), 600);
+  /** Unfolding a message marks it as read. It stays in the list until the filter changes. */
+  async function unfold(id: number, isRead: boolean) {
+    setOpenId((current) => (current === id ? null : id));
+    if (isRead) return;
     try {
-      const result = await component5Api.markRead(id);
-      setNotice({ kind: 'success', text: result.message });
-      load();
+      await component5Api.markRead(id);
+      setRows((current) => current.map((row) => (Number(row.NotificationID) === id ? { ...row, ReadStatus: true } : row)));
       onCountChange();
     } catch (err) {
       setNotice({ kind: 'error', problem: problemOf(err) });
     }
   }
 
-  const unread = rows.filter((r) => !r.ReadStatus).length;
+  function filter(value: boolean) {
+    if (value === unreadOnly) return;
+    setLoading(true);
+    setOpenId(null);
+    setUnreadOnly(value);
+  }
 
   return (
     <div className="page-stack">
-      <div className="page-head">
-        <h2 className="sr-only">Your inbox</h2>
-        <div className={unreadOnly ? 'segmented right' : 'segmented'} role="group" aria-label="Filter">
-          <button type="button" className={!unreadOnly ? 'active' : ''} onClick={() => { setLoading(true); setUnreadOnly(false); }}>All</button>
-          <button type="button" className={unreadOnly ? 'active' : ''} onClick={() => { setLoading(true); setUnreadOnly(true); }}>Unread</button>
+      <div className="note-tools">
+        <div className="pick-row" role="group" aria-label="Filter">
+          <button type="button" aria-pressed={!unreadOnly} onClick={() => filter(false)}>All</button>
+          <button type="button" aria-pressed={unreadOnly} onClick={() => filter(true)}>Unread</button>
         </div>
+        {session.roles.includes(ROLES.management) && (
+          <button type="button" className="btn btn-primary" aria-expanded={writing} onClick={() => setWriting((value) => !value)}>Write a message</button>
+        )}
       </div>
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
 
-      <section className="panel">
-        <div className="panel-header">
-          <h3>{unreadOnly ? 'Unread' : 'All notifications'}</h3>
-          <span className="row-count">{unread} unread</span>
-        </div>
+      {writing && <BroadcastPanel onSent={() => { load(); onCountChange(); }} />}
 
-        {loading && <p className="muted">Loading…</p>}
-        {!loading && rows.length === 0 && (
-          <p className="empty">{unreadOnly ? 'You have read everything.' : 'No notifications yet.'}</p>
-        )}
-
-        <ul className="inbox">
+      <div className="gx">
+        <section className="lstage inbox" aria-label="Messages">
+          {loading && rows.length === 0 && <p className="none">Loading…</p>}
+          {!loading && rows.length === 0 && <p className="none">{unreadOnly ? 'Nothing unread.' : 'No notifications yet.'}</p>}
           {rows.map((row) => {
             const id = Number(row.NotificationID);
             const isRead = Boolean(row.ReadStatus);
+            const text = String(row.MessageContent);
+            const category = String(row.Category ?? 'General');
+            const isOpen = openId === id;
+            const page = relatedPage(category, text, session.roles);
             return (
-              <li key={id} className={isRead ? 'inbox-item' : 'inbox-item unread'}>
-                <button
-                  type="button"
-                  className={`tick ${isRead ? 'done' : ''} ${popping === id ? 'pop' : ''}`}
-                  onClick={() => !isRead && markRead(id)}
-                  aria-label={isRead ? 'Read' : 'Mark as read'}
-                >
-                  <Icon name="check" size={14} stroke={3.2} />
+              <article key={id} className={`note1 ${isRead ? 'read' : ''} ${isOpen ? 'open' : ''}`}>
+                <button type="button" className="nhead" aria-expanded={isOpen} onClick={() => void unfold(id, isRead)}>
+                  <i className="dot" />
+                  <b>{category}</b>
+                  <span className="line">{text}</span>
+                  {row.Urgency === 'High' ? <span className="chip red">Urgent</span> : <span />}
+                  <time dateTime={String(row.CreatedAt)}>{formatDate(String(row.CreatedAt))}</time>
+                  {!isRead && <span className="sr-only">Unread</span>}
                 </button>
-                <span className={`chip chip-${String(row.Urgency ?? 'Low').toLowerCase()}`}>{row.Urgency ?? '—'}</span>
-                <div className="inbox-body">
-                  <p className="inbox-text">{row.MessageContent}</p>
-                  <p className="inbox-meta">{row.Category ?? 'General'} · {formatDate(row.CreatedAt)}</p>
+                <div className="fold">
+                  <div>
+                    <div className="leaf2">
+                      <p>{text}</p>
+                      {page && onNavigate && (
+                        <button type="button" className="btn btn-ghost sm" onClick={() => onNavigate(page.tab, page.view)}>{page.label}</button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                {isRead ? (
-                  <span className="muted small">Read</span>
-                ) : (
-                  <button type="button" className="btn btn-ghost" onClick={() => markRead(id)}>Mark as read</button>
-                )}
-              </li>
+              </article>
             );
           })}
-        </ul>
-      </section>
-
-      {session.roles.includes(ROLES.management) && <BroadcastPanel onSent={() => { load(); onCountChange(); }} />}
+        </section>
+      </div>
     </div>
   );
 }
@@ -127,7 +144,7 @@ function BroadcastPanel({ onSent }: { onSent: () => void }) {
 
   return (
     <section className="panel">
-      <h3>Broadcast an announcement</h3>
+      <h3>Write a message</h3>
 
       <Notice notice={notice} onClose={() => setNotice(null)} />
 

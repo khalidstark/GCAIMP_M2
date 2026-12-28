@@ -1,37 +1,23 @@
-import { Kpi } from '../../components/Kpi';
-import type { IconName } from '../../components/Icon';
-
 export interface KpiItem {
   key: string;
   label: string;
   value: number;
-  icon: IconName;
-  tone: 'amber' | 'lav' | 'red' | 'green';
-  hint: string;
 }
 
-export function KpiRow({ items, total, active, onSelect, columns = 3 }: {
+/** The groups of a list, each with its count. One is always selected. */
+export function KpiRow({ items, total, active, onSelect }: {
   items: KpiItem[];
   total: number;
   active: string;
   onSelect: (key: string) => void;
-  columns?: 2 | 3;
 }) {
+  const groups = items.some((item) => item.key === 'all') ? items : [{ key: 'all', label: 'All', value: total }, ...items];
   return (
-    <div className={columns === 2 ? 'kpi-row four' : 'kpi-row'}>
-      {items.map((item, index) => (
-        <Kpi
-          key={item.key}
-          index={index}
-          label={item.label}
-          value={item.value}
-          icon={item.icon}
-          tone={item.tone}
-          fill={total === 0 ? 0 : (item.value / total) * 100}
-          hint={item.hint}
-          onSelect={() => onSelect(item.key)}
-          selected={active === item.key}
-        />
+    <div className="pick-row" role="group" aria-label="Show">
+      {groups.map((item) => (
+        <button key={item.key} type="button" aria-pressed={active === item.key} onClick={() => onSelect(item.key)}>
+          {item.label}<b>{item.value}</b>
+        </button>
       ))}
     </div>
   );

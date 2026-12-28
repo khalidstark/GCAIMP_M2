@@ -6,6 +6,7 @@ import { formatDate } from '../../lib/format';
 import { deriveStatus } from '../../lib/proposalStatus';
 import { useLoad } from '../../lib/useLoad';
 import { DecisionForm } from './DecisionForm';
+import { Desk } from './Desk';
 import { ExpandableRow } from './ExpandableRow';
 import { nextFilter } from '../../lib/listFilter';
 import { KpiRow, type KpiItem } from './KpiRow';
@@ -40,9 +41,9 @@ export function ReviewQueueView() {
   };
 
   const items: KpiItem[] = [
-    { key: 'awaiting', label: 'Awaiting your review', value: counts.awaiting, icon: 'clock', tone: 'lav', hint: 'No reviewer decision yet' },
-    { key: 'reviewed', label: 'Reviewed, awaiting Dean', value: counts.reviewed, icon: 'check', tone: 'green', hint: 'Approved at reviewer level' },
-    { key: 'returned', label: 'Returned', value: counts.returned, icon: 'undo', tone: 'amber', hint: 'Sent back to the instructor' },
+    { key: 'awaiting', label: 'Awaiting your review', value: counts.awaiting },
+    { key: 'reviewed', label: 'Reviewed, awaiting Dean', value: counts.reviewed },
+    { key: 'returned', label: 'Returned', value: counts.returned },
   ];
 
   const visible = rows.filter(({ row }) => {
@@ -96,18 +97,19 @@ export function ReviewQueueView() {
           <p className="empty">No proposals in this group. Clear the filter to see all of them.</p>
         )}
 
-        <div className="faculty-list">
+        <Desk keys={visible.map(({ row }) => `Proposal #${row.ProposalID} · ${row.CourseCode}`)}>
           {visible.map(({ row, status }, index) => (
             <ExpandableRow
               key={row.ProposalID}
               index={index}
               kicker={`Proposal #${row.ProposalID} · ${row.CourseCode}`}
               title={row.Title}
-              meta={`${row.Proposer} · ${row.ModificationType} · ${row.VersionLabel} ${row.AcademicYear} · Submitted ${formatDate(row.SubmissionDate)}`}
+              meta={`${row.Proposer} · Submitted ${formatDate(row.SubmissionDate)}`}
               trailing={<StatusChip label={status.label} tone={status.tone} />}
               flash={row.ProposalID === flashId}
             >
               <ProposalDetail
+                level="Reviewer"
                 proposalId={row.ProposalID}
                 revision={revision}
                 actions={() => (
@@ -128,7 +130,7 @@ export function ReviewQueueView() {
               />
             </ExpandableRow>
           ))}
-        </div>
+        </Desk>
       </section>
     </div>
   );

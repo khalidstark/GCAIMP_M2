@@ -5,6 +5,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/format';
 import { useLoad } from '../../lib/useLoad';
 import { DecisionForm } from './DecisionForm';
+import { Desk } from './Desk';
 import { ExpandableRow } from './ExpandableRow';
 import { nextFilter } from '../../lib/listFilter';
 import { KpiRow, type KpiItem } from './KpiRow';
@@ -27,9 +28,9 @@ export function DeanApprovalsView({ onOpenInnovationApprovals }: Props) {
   const initiativeCount = rows.length - proposalCount;
 
   const items: KpiItem[] = [
-    { key: 'all', label: 'Waiting for you', value: rows.length, icon: 'clock', tone: 'lav', hint: 'Faculty items awaiting a decision' },
-    { key: 'proposals', label: 'Proposals', value: proposalCount, icon: 'file', tone: 'amber', hint: 'Decide here' },
-    { key: 'initiatives', label: 'Initiatives', value: initiativeCount, icon: 'bulb', tone: 'green', hint: 'Decided in Innovation' },
+    { key: 'all', label: 'Waiting for you', value: rows.length },
+    { key: 'proposals', label: 'Proposals', value: proposalCount },
+    { key: 'initiatives', label: 'Initiatives', value: initiativeCount },
   ];
 
   const visible = rows.filter((r) => {
@@ -69,7 +70,7 @@ export function DeanApprovalsView({ onOpenInnovationApprovals }: Props) {
         {pending.loading && !pending.data && <p className="muted">Loading faculty approvals…</p>}
         {!pending.loading && rows.length === 0 && <p className="empty">Nothing is waiting for your decision.</p>}
 
-        <div className="faculty-list">
+        <Desk keys={visible.filter((r) => r.ItemType === 'Proposal').map((r) => `Proposal #${r.ItemID}`)} rows={visible.length}>
           {visible.map((item, index) => {
             const isProposal = item.ItemType === 'Proposal';
             const meta = `${item.Submitter} · Submitted ${formatDate(item.SubmissionDate)}`;
@@ -111,6 +112,7 @@ export function DeanApprovalsView({ onOpenInnovationApprovals }: Props) {
                 flash={item.ItemID === flashId}
               >
                 <ProposalDetail
+                  level="Dean"
                   proposalId={item.ItemID}
                   revision={revision}
                   actions={() => (
@@ -128,7 +130,7 @@ export function DeanApprovalsView({ onOpenInnovationApprovals }: Props) {
               </ExpandableRow>
             );
           })}
-        </div>
+        </Desk>
       </section>
     </div>
   );

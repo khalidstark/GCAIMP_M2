@@ -6,6 +6,7 @@ import { formatDate } from '../../lib/format';
 import { nextFilter } from '../../lib/listFilter';
 import { useLoad } from '../../lib/useLoad';
 import { DecisionForm } from './DecisionForm';
+import { Desk } from './Desk';
 import { ExpandableRow } from './ExpandableRow';
 import { KpiRow, type KpiItem } from './KpiRow';
 import { PageHead } from './PageHead';
@@ -24,9 +25,9 @@ export function EscalationsView() {
   const initiativeCount = rows.length - proposalCount;
 
   const items: KpiItem[] = [
-    { key: 'all', label: 'Escalated to you', value: rows.length, icon: 'alert', tone: 'red', hint: 'Need a university decision' },
-    { key: 'proposals', label: 'Proposals', value: proposalCount, icon: 'file', tone: 'lav', hint: 'With full approval history' },
-    { key: 'initiatives', label: 'Initiatives', value: initiativeCount, icon: 'bulb', tone: 'amber', hint: 'With full milestones & evidence' },
+    { key: 'all', label: 'Escalated to you', value: rows.length },
+    { key: 'proposals', label: 'Proposals', value: proposalCount },
+    { key: 'initiatives', label: 'Initiatives', value: initiativeCount },
   ];
 
   const visible = rows.filter((r) => {
@@ -61,7 +62,7 @@ export function EscalationsView() {
         {escalated.loading && !escalated.data && <p className="muted">Loading escalations…</p>}
         {!escalated.loading && rows.length === 0 && <p className="empty">Nothing has been escalated to the university.</p>}
 
-        <div className="faculty-list">
+        <Desk keys={visible.map((r) => `${r.ItemType} #${r.ItemID}`)}>
           {visible.map((item, index) => {
             const meta = `${item.Faculty} · Escalated ${formatDate(item.EscalationDate)}`;
             const decide = (itemType: 'Proposal' | 'Initiative') => (
@@ -112,6 +113,7 @@ export function EscalationsView() {
                 flash={item.ItemID === flashId}
               >
                 <ProposalDetail
+                  level="University"
                   proposalId={item.ItemID}
                   revision={revision}
                   actions={() => decide('Proposal')}
@@ -119,7 +121,7 @@ export function EscalationsView() {
               </ExpandableRow>
             );
           })}
-        </div>
+        </Desk>
       </section>
     </div>
   );

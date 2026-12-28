@@ -1,5 +1,5 @@
 /* =====================================================================
-   GIU experience layer: sign-in, welcome curtain, page banners,
+   GIU experience layer: sign-in, welcome curtain,
    living tables and shortcuts. Colours come from index.css tokens.
    ===================================================================== */
 
@@ -22,7 +22,7 @@
 @keyframes shimmer { to { background-position: -200% 0; } }
 @keyframes card-in { from { opacity: 0; transform: translateY(26px) scale(0.98); } to { opacity: 1; transform: none; } }
 
-/* ---------- Curriculum network (sign-in + curriculum banner) ---------- */
+/* ---------- Curriculum network (sign-in) ---------- */
 .net { width: 100%; height: 100%; overflow: visible; }
 .net-edge { fill: none; stroke: rgba(255, 255, 255, 0.22); stroke-width: 1.4; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.3s var(--smooth) forwards; animation-delay: calc(0.7s + var(--i) * 0.09s); }
 .net-dot { transform-box: fill-box; transform-origin: center; fill: #fff; animation: pop-in 0.6s var(--spring) backwards; animation-delay: calc(0.45s + var(--i) * 0.07s); }
@@ -117,41 +117,6 @@
 .curtain-flag i:nth-child(1) { background: #3a3a40; animation-delay: 0.4s; }
 .curtain-flag i:nth-child(2) { background: var(--red); animation-delay: 0.5s; }
 .curtain-flag i:nth-child(3) { background: var(--amber); animation-delay: 0.6s; }
-
-/* ---------- Page banner ---------- */
-.banner { position: relative; overflow: hidden; display: flex; justify-content: space-between; align-items: center; gap: 24px; min-height: 150px; margin-bottom: 22px; padding: 28px 34px 34px; border-radius: 22px; color: #fff; background: radial-gradient(420px circle at var(--px, 80%) var(--py, 0%), rgba(245, 201, 59, 0.2), transparent 70%), var(--black); animation: rise 0.6s var(--smooth) both; }
-.banner::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: linear-gradient(var(--red) 0 50%, var(--amber) 50% 100%); transform-origin: left; animation: grow-x 0.9s var(--smooth) 0.2s backwards; }
-.banner-copy { position: relative; z-index: 1; min-width: 0; }
-.banner-eyebrow { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--amber); }
-.banner h2 { margin: 0; font-size: 30px; letter-spacing: -0.03em; }
-.banner-line { margin: 8px 0 0; color: var(--faint); font-size: 15px; animation: word-in 0.6s var(--smooth); }
-.banner-art { flex-shrink: 0; width: 220px; height: 130px; transform: translateX(calc(var(--tilt, 0) * 16px)); transition: transform 0.5s var(--smooth); }
-
-.motif { width: 100%; height: 100%; }
-svg.motif { fill: none; stroke: rgba(255, 255, 255, 0.3); stroke-width: 1.6; }
-.motif.orbit .core { fill: var(--red); stroke: none; }
-.motif.orbit .spin { transform-origin: 100px 70px; animation: spin 6s linear infinite; }
-.motif.orbit .spin.slow { animation-duration: 9s; animation-direction: reverse; }
-.motif.orbit .sat { stroke: none; }
-.motif.orbit .gold { fill: var(--amber); }
-.motif.orbit .red { fill: var(--red); }
-.motif.people .person { transform-box: fill-box; animation: bob 3s ease-in-out infinite; animation-delay: calc(var(--i) * 0.35s); }
-.motif.people .person > * { fill: #fff; stroke: none; }
-.motif.people .person.gold > * { fill: var(--amber); }
-.motif.people .person.red > * { fill: var(--red); }
-.motif.cal rect { stroke: none; fill: rgba(255, 255, 255, 0.1); animation: cal-light 3.6s ease infinite; animation-delay: calc(var(--i) * 0.14s); }
-.motif.target .bull { fill: var(--red); stroke: none; transform-box: fill-box; transform-origin: center; animation: bull 2.6s ease infinite 0.7s; }
-.motif.target .dart { stroke: var(--amber); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: dart 2.6s var(--smooth) infinite; }
-.motif.icon { position: relative; display: grid; place-items: center; color: var(--amber); }
-.motif.m-bulb svg { animation: glow 2.6s ease-in-out infinite; }
-.motif.m-bulb i { position: absolute; bottom: 30%; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); animation: rise-fade 2.4s ease-out infinite; }
-.motif.m-bulb i:nth-of-type(1) { left: 34%; }
-.motif.m-bulb i:nth-of-type(2) { left: 50%; animation-delay: 0.8s; background: var(--red); }
-.motif.m-bulb i:nth-of-type(3) { left: 64%; animation-delay: 1.6s; }
-.motif.m-bell svg { transform-origin: 50% 12%; animation: swing 2.8s ease-in-out infinite; }
-.motif.m-bell i { position: absolute; width: 90px; height: 90px; border-radius: 50%; border: 2px solid var(--red); animation: ring-out 2.8s ease-out infinite; }
-.motif.m-bell i:nth-of-type(2) { animation-delay: 0.5s; border-color: var(--amber); }
-.motif.m-shield svg path { stroke-dasharray: 120; stroke-dashoffset: 120; animation: draw 1.6s var(--smooth) 0.3s forwards; }
 
 /* ---------- Living tables ---------- */
 @keyframes live { to { box-shadow: 0 0 0 8px rgba(34, 176, 125, 0); } }

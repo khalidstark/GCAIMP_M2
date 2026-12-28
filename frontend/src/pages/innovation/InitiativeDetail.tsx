@@ -21,7 +21,7 @@ interface Props {
 }
 
 /**
- * The opened view of one initiative: its facts, a progress bar, the milestone table and the
+ * The opened view of one initiative: a sheet with its facts and one ring per milestone, then the
  * evidence list, and the approval panel (spec: Initiatives b, c, d and e). Team instructors also
  * get "Mark complete", "Add milestone", "Add evidence" and "Request dean approval".
  */
@@ -59,48 +59,76 @@ export function InitiativeDetail({ initiativeId, revision = 0, actions, onChange
   const pct = Math.round(Number(completionPct));
   const done = milestones.filter((m) => m.Status === 'Completed').length;
 
+  const next = milestones.findIndex((m) => m.Status !== 'Completed');
+
   return (
-    <div className="cur-detail-grid">
-      <div className="cur-detail-main">
-        <h4>Description</h4>
-        <p className="cur-rationale">{initiative.Description || 'Not described'}</p>
+    <div className={actions ? 'sheet-area with-side' : 'sheet-area'}>
+      <div className="gx">
+        <article className="paper">
+          <header className="sheet-head">
+            <div>
+              <h2>{initiative.CourseCode} {initiative.CourseTitle}, section {initiative.SectionID}</h2>
+              <p className="by">
+                Sent by {initiative.SubmitterName}, {initiative.FacultyName}. Starts {initiative.TargetStartSemester}
+                {initiative.ImplementationDeadline && `, finish by ${formatDate(initiative.ImplementationDeadline)}`}.
+                {initiative.AssessmentID && ` Based on assessment #${initiative.AssessmentID}.`}
+              </p>
+            </div>
+            <StatusChip label={initiative.Status} tone={initiativeTone(initiative.Status)} />
+          </header>
+          <p className="why">{initiative.Description || 'Not described'}</p>
+          {initiative.Motivation && initiative.Motivation !== initiative.Description && <p className="why">{initiative.Motivation}</p>}
 
-        <h4>Motivation</h4>
-        <p className="cur-rationale">{initiative.Motivation || 'Not given'}</p>
+          <div
+            className="sheet-progress"
+            role="progressbar"
+            aria-label="Milestones completed"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <span style={{ width: `${pct}%` }} />
+          </div>
+          <p className="by">
+            {milestones.length === 0 ? 'No milestones yet.' : `${pct}% · ${done} of ${milestones.length} milestones completed`}
+          </p>
 
-        <dl className="cur-facts">
-          <div><dt>Course offering</dt><dd>{initiative.CourseCode} · {initiative.CourseTitle} · Section {initiative.SectionID}</dd></div>
-          <div><dt>Offering semester</dt><dd>{initiative.Semester}</dd></div>
-          <div><dt>Target start</dt><dd>{initiative.TargetStartSemester}</dd></div>
-          <div><dt>Deadline</dt><dd>{initiative.ImplementationDeadline ? formatDate(initiative.ImplementationDeadline) : 'None'}</dd></div>
-          <div><dt>Faculty</dt><dd>{initiative.FacultyName}</dd></div>
-          <div><dt>Submitted by</dt><dd>{initiative.SubmitterName} · {formatDate(initiative.RegistrationDate)}</dd></div>
-          <div><dt>Linked assessment</dt><dd>{initiative.AssessmentID ? `#${initiative.AssessmentID}` : 'None'}</dd></div>
-        </dl>
+          {milestones.length > 0 && (
+            <div className="holes" role="table" aria-label="Milestones" style={{ '--k': Math.min(4, milestones.length) } as CSSProperties}>
+              {milestones.map((m, index) => {
+                const finished = m.Status === 'Completed';
+                const chip = milestoneChip(m);
+                const look = ['ms', finished && 'done', index === next && 'next', !finished && m.IsOverdue === 'Yes' && 'late'].filter(Boolean).join(' ');
+                return (
+                  <div key={m.SeqNo} className={look} role="row">
+                    <span className="ring" role="cell">
+                      {m.SeqNo}
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                    </span>
+                    <div role="cell">
+                      <span>{m.Title}</span>
+                      <small>{finished ? `Done ${formatDate(m.CompletionDate)}` : `Due ${formatDate(m.DueDate)}`}</small>
+                      <small>{chip.label}</small>
+                    </div>
+                    {canEdit && !finished && (
+                      <span role="cell">
+                        <button type="button" className="btn btn-ghost sm" disabled={completing !== null} onClick={() => complete(m.SeqNo)}>
+                          {completing === m.SeqNo ? 'Saving…' : 'Mark complete'}
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </article>
       </div>
 
-      <div className="cur-detail-side">
-        <div className="cur-status-line">
-          <span className="muted small">Status</span>
-          <StatusChip label={initiative.Status} tone={initiativeTone(initiative.Status)} />
-        </div>
+      {actions && <div className="sheet-side">{actions()}</div>}
 
-        <h4>Progress</h4>
-        <div
-          className="tool-bar"
-          role="progressbar"
-          aria-label="Milestones completed"
-          aria-valuenow={pct}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <span style={{ '--w': `${pct}%`, '--i': 0 } as CSSProperties} />
-        </div>
-        <p className="muted small">
-          {milestones.length === 0
-            ? 'No milestones yet.'
-            : `${pct}% · ${done} of ${milestones.length} milestones completed`}
-        </p>
+      <div className="sheet-more">
+        <Notice notice={notice} onClose={() => setNotice(null)} />
 
         <ApprovalPanel
           initiative={initiative}
@@ -109,60 +137,6 @@ export function InitiativeDetail({ initiativeId, revision = 0, actions, onChange
           onNotice={setNotice}
           onRequested={changed}
         />
-      </div>
-
-      <div className="cur-detail-actions">
-        <Notice notice={notice} onClose={() => setNotice(null)} />
-
-        <h4>Milestones</h4>
-        {milestones.length === 0 ? (
-          <p className="empty">
-            {canEdit ? 'No milestones yet. Add the first one below.' : 'No milestones have been added yet.'}
-          </p>
-        ) : (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Milestone</th>
-                  <th>Due</th>
-                  <th>Completed</th>
-                  <th>Status</th>
-                  {canEdit && <th aria-label="Actions" />}
-                </tr>
-              </thead>
-              <tbody>
-                {milestones.map((m) => {
-                  const chip = milestoneChip(m);
-                  return (
-                    <tr key={m.SeqNo}>
-                      <td>{m.SeqNo}</td>
-                      <td>{m.Title}</td>
-                      <td>{formatDate(m.DueDate)}</td>
-                      <td>{formatDate(m.CompletionDate)}</td>
-                      <td><StatusChip label={chip.label} tone={chip.tone} /></td>
-                      {canEdit && (
-                        <td>
-                          {m.Status !== 'Completed' && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost"
-                              disabled={completing !== null}
-                              onClick={() => complete(m.SeqNo)}
-                            >
-                              {completing === m.SeqNo ? 'Saving…' : 'Mark complete'}
-                            </button>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
 
         {canEdit && <MilestoneForm initiativeId={initiativeId} onNotice={setNotice} onAdded={changed} />}
 
@@ -199,7 +173,6 @@ export function InitiativeDetail({ initiativeId, revision = 0, actions, onChange
           <EvidenceForm initiativeId={initiativeId} milestones={milestones} onNotice={setNotice} onUploaded={changed} />
         )}
 
-        {actions && <div className="cur-detail-decision">{actions()}</div>}
       </div>
     </div>
   );

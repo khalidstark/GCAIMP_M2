@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   component5Api,
   problemOf,
@@ -11,11 +11,19 @@ import {
 import { Notice, type NoticeState } from '../components/Notice';
 import { SqlDataPanel } from '../components/SqlDataPanel';
 import { gcaimpApi } from '../api/gcaimp';
+import { reducedMotion } from '../lib/motion';
 import { useLoad } from '../lib/useLoad';
+import type { TabKey } from '../App';
+import { CopyButton, IdCard, MemberPhoto } from '../components/objects/IdCard';
+import { CardStack } from './members/CardStack';
+import { WorkStrip } from './members/WorkStrip';
 
 interface MembersPageProps {
   session: Session;
   onSessionChange: (session: Session) => void;
+  /** Opens this member's details straight away. */
+  initialMember?: number | null;
+  onNavigate?: (tab: TabKey, view?: string) => void;
 }
 
 const EMPTY_MEMBER = {
@@ -30,10 +38,11 @@ const EMPTY_MEMBER = {
 };
 
 function Info({ label, value }: { label: string; value: string | number | null | undefined }) {
+  if (!value) return null;
   return (
     <div className="general-info-item">
       <dt>{label}</dt>
-      <dd>{value || '—'}</dd>
+      <dd>{value}</dd>
     </div>
   );
 }
@@ -51,9 +60,6 @@ function ProfileSection({
 }) {
   const [notice, setNotice] = useState<NoticeState>(null);
   const [uploading, setUploading] = useState(false);
-  const [failedImgUrl, setFailedImgUrl] = useState<string | null>(null);
-  const rawAvatarUrl = session.profilePictureUrl ?? profile?.profilePictureUrl ?? null;
-  const avatarUrl = rawAvatarUrl && rawAvatarUrl !== failedImgUrl ? rawAvatarUrl : null;
 
   async function uploadPicture(file: File | undefined) {
     if (!file) return;
@@ -96,48 +102,13 @@ function ProfileSection({
   }
 
   return (
-    <section className="general-card">
-      <div className="general-card-heading">
-        <div>
-          <h2>My profile</h2>
-        </div>
-      </div>
+    <section aria-label="My profile">
       <Notice notice={notice} onClose={() => setNotice(null)} />
-      <div className="general-profile">
-        <div className="general-profile-picture">
-          {avatarUrl ? (
-            <img src={avatarUrl} alt={`${session.fullName} profile`} onError={() => setFailedImgUrl(avatarUrl)} />
-          ) : (
-            <span aria-hidden="true">{session.fullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
-          )}
-          <label className="btn btn-ghost">
-            {uploading ? 'Uploading…' : 'Upload picture'}
-            <input
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-              disabled={uploading}
-              onChange={(event) => {
-                void uploadPicture(event.target.files?.[0]);
-                event.currentTarget.value = '';
-              }}
-            />
-          </label>
-        </div>
-        <dl className="general-info-grid">
-          <Info label="Full name" value={profile?.fullName ?? session.fullName} />
-          <Info label="University ID" value={profile?.universityIdNo ?? session.universityIdNo} />
-          <Info label="Email" value={profile?.email ?? session.email} />
-          <Info label="Phone" value={profile?.phone ?? session.phone} />
-          <Info label="Academic rank" value={profile?.academicRank ?? session.academicRank} />
-          <Info label="Employment status" value={profile?.employmentStatus ?? session.employmentStatus} />
-          <Info label="Account status" value={profile?.accountStatus ?? session.accountStatus} />
-          <Info label="Faculty" value={profile?.facultyName ?? session.facultyName} />
-          <Info label="Roles" value={(profile?.roles ?? session.roles).join(', ')} />
-          {profile?.adminLevel && <Info label="Admin level" value={profile.adminLevel} />}
-          {!!profile?.accessScopes.length && <Info label="Access scopes" value={profile.accessScopes.join(', ')} />}
-          {!!profile?.deanOfFaculties.length && <Info label="Dean of faculties" value={profile.deanOfFaculties.join(', ')} />}
-        </dl>
-      </div>
+      <CardStack
+        member={{ ...(profile ?? session), profilePictureUrl: session.profilePictureUrl ?? profile?.profilePictureUrl ?? null }}
+        uploading={uploading}
+        onUpload={(file) => void uploadPicture(file)}
+      />
     </section>
   );
 }
@@ -293,12 +264,6 @@ function MemberDetails({
       </div>
       <Notice notice={notice} onClose={() => setNotice(null)} />
       <dl className="general-info-grid">
-        <Info label="University ID" value={member.universityIdNo} />
-        <Info label="Email" value={member.email} />
-        <Info label="Phone" value={member.phone} />
-        <Info label="Academic rank" value={member.academicRank} />
-        <Info label="Employment status" value={member.employmentStatus} />
-        <Info label="Faculty" value={member.facultyName} />
         <Info label="Roles" value={member.roles.join(', ')} />
         <Info label="Admin level" value={member.adminLevel} />
         <Info label="Access scopes" value={member.accessScopes.join(', ')} />
@@ -454,9 +419,11 @@ function MemberDetails({
   );
 }
 
-export function MembersPage({ session, onSessionChange }: MembersPageProps) {
+export function MembersPage({ session, onSessionChange, initialMember = null, onNavigate }: MembersPageProps) {
   const isAdmin = session.roles.includes(ROLES.admin);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(initialMember);
+  const [query, setQuery] = useState('');
+  const directory = useRef<HTMLElement>(null);
   const [adminTab, setAdminTab] = useState<'directory' | 'add'>('directory');
   const [notice, setNotice] = useState<NoticeState>(null);
   const profile = useLoad(() => component5Api.myProfile(), [session.memberId]);
@@ -479,6 +446,21 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
       void component5Api.me().then(onSessionChange).catch(() => undefined);
     }
   }
+
+  // Arriving for one member: go straight to them, past the cards.
+  useEffect(() => {
+    if (initialMember !== null) directory.current?.scrollIntoView?.({ block: 'start' });
+  }, [initialMember]);
+
+  function open(id: number) {
+    setAdminTab('directory');
+    setSelectedId(id);
+    directory.current?.scrollIntoView?.({ block: 'start', behavior: reducedMotion() ? 'instant' : 'smooth' });
+  }
+
+  const words = query.trim().toLowerCase();
+  const matches = (members.data ?? []).filter((m) =>
+    [m.fullName, m.universityIdNo, m.email, m.facultyName ?? '', m.accountStatus, ...m.roles].join(' ').toLowerCase().includes(words));
 
   const loadErrors: ApiProblem[] = [
     ...(profile.error ? [profile.error] : []),
@@ -508,52 +490,40 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
         onProfileUpdated={profile.reload}
       />
 
+      <WorkStrip session={session} onNavigate={(tab, view) => (tab === 'members' && view ? open(Number(view)) : onNavigate?.(tab, view))} />
+
       {isAdmin && (
-        <section className="general-card">
-          <div className="general-card-heading">
-            <div>
-              <h2>All members</h2>
-            </div>
-            <div className="general-tab-list" role="tablist" aria-label="Member administration">
-              <button type="button" role="tab" aria-selected={adminTab === 'directory'} onClick={() => setAdminTab('directory')}>Directory</button>
-              <button type="button" role="tab" aria-selected={adminTab === 'add'} onClick={() => setAdminTab('add')}>Add member</button>
+        <section ref={directory} aria-labelledby="all-members">
+          <div className="page-title">
+            <h2 id="all-members">All members</h2>
+            <div className="directory-tools">
+              {adminTab === 'directory' && selectedId === null && (
+                <input className="pill-field" type="search" placeholder="Name, ID or role" aria-label="Find a member" value={query} onChange={(event) => setQuery(event.target.value)} />
+              )}
+              <div className="general-tab-list" role="tablist" aria-label="Member administration">
+                <button type="button" role="tab" aria-selected={adminTab === 'directory'} onClick={() => setAdminTab('directory')}>Directory</button>
+                <button type="button" role="tab" aria-selected={adminTab === 'add'} onClick={() => setAdminTab('add')}>Add member</button>
+              </div>
             </div>
           </div>
 
-          {adminTab === 'add' ? (
-            <AddMemberForm onCreated={(text) => {
-              setNotice({ kind: 'success', text });
-              members.reload();
-              setAdminTab('directory');
-            }} />
-          ) : (
-            <div className="general-directory">
-              <div className="general-member-list">
-                <div className="general-list-heading">
-                  <h3>Member directory</h3>
-                  <button className="btn btn-ghost" type="button" onClick={members.reload} disabled={members.loading}>Refresh</button>
-                </div>
-                {members.loading && <p className="muted">Loading members…</p>}
-                {!members.loading && members.data?.length === 0 && <p className="muted">No academic members found.</p>}
-                {(members.data ?? []).map((member: MemberSummary) => (
-                  <button
-                    className={selectedId === member.memberId ? 'general-member-row selected' : 'general-member-row'}
-                    key={member.memberId}
-                    type="button"
-                    onClick={() => setSelectedId(member.memberId)}
-                  >
-                    <span>
-                      <strong>{member.fullName}</strong>
-                      <small>{member.universityIdNo} · {member.email}</small>
-                    </span>
-                    <span className={`general-status status-${member.accountStatus.toLowerCase()}`}>{member.accountStatus}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="general-detail-pane">
-                {selectedId === null && <p className="muted">Pick someone from the list.</p>}
-                {selectedMember.loading && <p className="muted">Loading member details…</p>}
-                {selectedMember.data && (
+          {adminTab === 'add' && (
+            <div className="general-card">
+              <AddMemberForm onCreated={(text) => {
+                setNotice({ kind: 'success', text });
+                members.reload();
+                setAdminTab('directory');
+              }} />
+            </div>
+          )}
+
+          {adminTab === 'directory' && selectedId !== null && (
+            <div className="general-card">
+              <button className="btn btn-ghost" type="button" onClick={() => setSelectedId(null)}>Back to the list</button>
+              {!selectedMember.data && selectedMember.loading && <p className="muted">Loading member details…</p>}
+              {selectedMember.data && selectedMember.data.memberId === selectedId && (
+                <div className="member-open">
+                  <div className="gx card-side"><IdCard member={selectedMember.data} /></div>
                   <MemberDetails
                     key={selectedMember.data.memberId}
                     member={selectedMember.data}
@@ -561,6 +531,39 @@ export function MembersPage({ session, onSessionChange }: MembersPageProps) {
                     faculties={facultyList.data ?? []}
                     onUpdated={handleMemberChange}
                   />
+                </div>
+              )}
+            </div>
+          )}
+
+          {adminTab === 'directory' && selectedId === null && (
+            <div className="gx">
+              <div className="lstage people">
+                {members.loading && !members.data && <p className="none">Loading members…</p>}
+                {members.data && matches.length === 0 && <p className="none">No member matches.</p>}
+                {matches.length > 0 && (
+                  <table>
+                    <thead><tr><th>Name</th><th className="wide">ID</th><th className="wide">Role</th><th className="wide">Faculty</th><th>Account</th></tr></thead>
+                    <tbody>
+                      {matches.map((member: MemberSummary) => (
+                        <tr key={member.memberId} className={member.accountStatus === 'Active' ? '' : 'sus'}>
+                          <td>
+                            <div className="pers">
+                              <MemberPhoto name={member.fullName} url={member.profilePictureUrl} />
+                              <div>
+                                <button type="button" className="nm" onClick={() => open(member.memberId)}>{member.fullName}</button>
+                                <small>{member.roles[0] ?? 'No role'}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="wide num">{member.universityIdNo}<CopyButton value={member.universityIdNo} /></td>
+                          <td className="wide">{member.roles.join(', ') || 'No role'}</td>
+                          <td className="wide">{member.facultyName ?? '—'}</td>
+                          <td><span className={member.accountStatus === 'Active' ? 'chip green' : 'chip red'}>{member.accountStatus}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </div>
             </div>

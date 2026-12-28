@@ -5,6 +5,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/format';
 import { initiativeTone } from '../../lib/initiatives';
 import { useLoad } from '../../lib/useLoad';
+import { Desk } from '../curriculum/Desk';
 import { ExpandableRow } from '../curriculum/ExpandableRow';
 import { PageHead } from '../curriculum/PageHead';
 import { InitiativeDetail } from './InitiativeDetail';
@@ -62,15 +63,14 @@ export function MyInitiativesView() {
           <p className="empty">You have no initiatives yet. Use “Register initiative” to start one.</p>
         )}
 
-        <div className="faculty-list">
+        <Desk keys={rows.map((r) => `Initiative #${r.InitiativeID} · ${r.CourseCode}`)}>
           {rows.map((row, index) => (
             <ExpandableRow
               key={row.InitiativeID}
               index={index}
-              kicker={`Initiative #${row.InitiativeID} · ${row.CourseCode} · ${row.MyRoles}`}
+              kicker={`Initiative #${row.InitiativeID} · ${row.CourseCode}`}
               title={row.Title}
               meta={[
-                `${row.CourseTitle}, section ${row.SectionID}, ${row.Semester}`,
                 `${Math.round(Number(row.CompletionPct ?? 0))}% of milestones done`,
                 row.ImplementationDeadline ? `Deadline ${formatDate(row.ImplementationDeadline)}` : 'No deadline',
               ].join(' · ')}
@@ -80,7 +80,7 @@ export function MyInitiativesView() {
               <InitiativeDetail initiativeId={row.InitiativeID} onChanged={list.reload} />
             </ExpandableRow>
           ))}
-        </div>
+        </Desk>
       </section>
     </div>
   );

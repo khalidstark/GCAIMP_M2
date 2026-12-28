@@ -5,6 +5,7 @@ import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/format';
 import { bucketOf, deriveStatus } from '../../lib/proposalStatus';
 import { useLoad } from '../../lib/useLoad';
+import { Desk } from './Desk';
 import { ExpandableRow } from './ExpandableRow';
 import { nextFilter } from '../../lib/listFilter';
 import { KpiRow, type KpiItem } from './KpiRow';
@@ -35,9 +36,9 @@ export function MyProposalsView() {
   for (const { status } of rows) counts[bucketOf(status)] += 1;
 
   const items: KpiItem[] = [
-    { key: 'open', label: 'In review', value: counts.open, icon: 'clock', tone: 'lav', hint: 'Waiting for a reviewer or dean' },
-    { key: 'returned', label: 'Returned to you', value: counts.returned, icon: 'alert', tone: 'amber', hint: 'Needs your revision' },
-    { key: 'decided', label: 'Decided', value: counts.decided, icon: 'check', tone: 'green', hint: 'Approved or rejected' },
+    { key: 'open', label: 'In review', value: counts.open },
+    { key: 'returned', label: 'Returned to you', value: counts.returned },
+    { key: 'decided', label: 'Decided', value: counts.decided },
   ];
 
   const visible = rows.filter(({ status }) => filter === 'all' || bucketOf(status) === filter);
@@ -97,14 +98,14 @@ export function MyProposalsView() {
           <p className="empty">No proposals in this group. Clear the filter to see all of them.</p>
         )}
 
-        <div className="faculty-list">
+        <Desk keys={visible.map(({ row }) => `Proposal #${row.ProposalID} · ${row.CourseCode}`)}>
           {visible.map(({ row, status }, index) => (
             <ExpandableRow
               key={row.ProposalID}
               index={index}
               kicker={`Proposal #${row.ProposalID} · ${row.CourseCode}`}
               title={row.Title}
-              meta={`${row.ProgramName} · ${row.VersionLabel} ${row.AcademicYear} · Submitted ${formatDate(row.SubmissionDate)}`}
+              meta={`Submitted ${formatDate(row.SubmissionDate)}`}
               trailing={<StatusChip label={status.label} tone={status.tone} />}
               flash={row.ProposalID === flashId}
             >
@@ -125,7 +126,7 @@ export function MyProposalsView() {
               />
             </ExpandableRow>
           ))}
-        </div>
+        </Desk>
       </section>
     </div>
   );

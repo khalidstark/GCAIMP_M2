@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { use, useState, type FormEvent } from 'react';
 import { problemOf } from '../../api/component5';
 import type { NoticeState } from '../../components/Notice';
+import { DecisionIcon } from '../../components/objects/DecisionMark';
+import { DecisionPreview } from '../../lib/decisionPreview';
 import { LIMITS, validateComments } from '../../lib/validation';
 import type { Decision } from '../../types/component3';
 
@@ -22,8 +24,14 @@ interface Props {
 
 export function DecisionForm({ options, submitLabel = 'Record decision', onSubmit, onNotice, onDone }: Props) {
   const [decision, setDecision] = useState<Decision | null>(null);
+  const preview = use(DecisionPreview);
   const [comments, setComments] = useState('');
   const [busy, setBusy] = useState(false);
+
+  function choose(option: Decision | null) {
+    setDecision(option);
+    preview(option);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -50,7 +58,7 @@ export function DecisionForm({ options, submitLabel = 'Record decision', onSubmi
     try {
       const message = await onSubmit(decision, comments.trim() || null);
       onNotice({ kind: 'success', text: message });
-      setDecision(null);
+      choose(null);
       setComments('');
       onDone();
     } catch (err) {
@@ -63,7 +71,7 @@ export function DecisionForm({ options, submitLabel = 'Record decision', onSubmi
   return (
     <form className="form-grid decision-form" onSubmit={submit}>
       <div className="span-all">
-        <p className="eyebrow">Your decision</p>
+        <h3 className="side-title">Your decision</h3>
         <div className="decision-pills" role="group" aria-label="Decision">
           {options.map((option) => (
             <button
@@ -72,8 +80,9 @@ export function DecisionForm({ options, submitLabel = 'Record decision', onSubmi
               className="decision-pill"
               data-decision={option}
               aria-pressed={decision === option}
-              onClick={() => setDecision(option)}
+              onClick={() => choose(option)}
             >
+              <DecisionIcon decision={option} />
               <strong>{option}</strong>
               <span>{HINTS[option]}</span>
             </button>
@@ -82,7 +91,7 @@ export function DecisionForm({ options, submitLabel = 'Record decision', onSubmi
       </div>
 
       <label className="span-all">
-        Comments (optional, but recommended for Returned and Rejected)
+        Comments (optional)
         <textarea
           rows={3}
           maxLength={LIMITS.comments}

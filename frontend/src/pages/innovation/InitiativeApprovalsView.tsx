@@ -4,6 +4,7 @@ import { Notice, type NoticeState } from '../../components/Notice';
 import { StatusChip } from '../../components/StatusChip';
 import { formatDate } from '../../lib/format';
 import { useLoad } from '../../lib/useLoad';
+import { Desk } from '../curriculum/Desk';
 import { ExpandableRow } from '../curriculum/ExpandableRow';
 import { PageHead } from '../curriculum/PageHead';
 import { InitiativeDecisionForm } from './InitiativeDecisionForm';
@@ -37,7 +38,7 @@ export function InitiativeApprovalsView() {
         {list.loading && !list.data && <p className="muted">Loading pending initiatives…</p>}
         {list.data && rows.length === 0 && <p className="empty">No initiatives are waiting for your decision.</p>}
 
-        <div className="faculty-list">
+        <Desk keys={rows.map((r) => `Initiative #${r.InitiativeID} · ${r.CourseCode}`)}>
           {rows.map((row, index) => (
             <ExpandableRow
               key={row.InitiativeID}
@@ -46,14 +47,13 @@ export function InitiativeApprovalsView() {
               title={row.Title}
               meta={[
                 `${row.Submitter} · Registered ${formatDate(row.RegistrationDate)}`,
-                `${row.CourseTitle}, section ${row.SectionID}, ${row.Semester}`,
                 `${Math.round(Number(row.CompletionPct ?? 0))}% of milestones done`,
               ].join(' · ')}
               trailing={<StatusChip label="Waiting for you" tone="lav" />}
             >
-              <InitiativeDetail initiativeId={row.InitiativeID} />
-              <div className="cur-detail-grid">
-                <div className="cur-detail-actions">
+              <InitiativeDetail
+                initiativeId={row.InitiativeID}
+                actions={() => (
                   <InitiativeDecisionForm
                     initiativeId={row.InitiativeID}
                     onNotice={setNotice}
@@ -63,11 +63,11 @@ export function InitiativeApprovalsView() {
                       list.reload();
                     }}
                   />
-                </div>
-              </div>
+                )}
+              />
             </ExpandableRow>
           ))}
-        </div>
+        </Desk>
       </section>
     </div>
   );

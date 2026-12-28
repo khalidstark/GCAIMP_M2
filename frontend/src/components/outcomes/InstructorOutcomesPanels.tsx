@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { problemOf, type ApiProblem } from '../../api/component5';
 import { outcomesApi } from '../../api/outcomes';
+import { Cylinders } from '../objects/Cylinders';
 import type {
   CorrectiveActionEffectDto,
   CourseIloDto,
@@ -508,6 +509,24 @@ export function InstructorIloMappingPanel({
   );
 }
 
+function ActionNote({ busy, onSave }: { busy: boolean; onSave: (text: string) => Promise<void> }) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void onSave(text);
+      }}
+    >
+      <label>
+        What will change next time?
+        <textarea value={text} onChange={(event) => setText(event.target.value)} />
+      </label>
+      <button type="submit" className="btn btn-primary sm" disabled={busy || !text.trim()}>Save the action</button>
+    </form>
+  );
+}
+
 export function InstructorAssessmentsPanel({
   onNavigateToMapping,
   onSuccess,
@@ -707,8 +726,8 @@ export function InstructorAssessmentsPanel({
     }
   }
 
-  async function handleSaveCorrectiveAction(assessmentId: number) {
-    if (!correctiveDraft.trim()) {
+  async function handleSaveCorrectiveAction(assessmentId: number, text = correctiveDraft) {
+    if (!text.trim()) {
       onError({
         message: 'Corrective action not saved.',
         reason: 'The corrective action text is empty.',
@@ -719,7 +738,7 @@ export function InstructorAssessmentsPanel({
 
     setBusy(true);
     try {
-      const res = await outcomesApi.addCorrectiveAction(assessmentId, correctiveDraft.trim());
+      const res = await outcomesApi.addCorrectiveAction(assessmentId, text.trim());
       setEditingAssessmentId(null);
       setCorrectiveDraft('');
       onSuccess(res.message);
@@ -739,8 +758,7 @@ export function InstructorAssessmentsPanel({
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h3>Course Offerings &amp; Recorded Assessments</h3>
-            <span className="subnote">Select a semester and offering to view assessments or record a new ILO result.</span>
+            <h3>Results of my offerings</h3>
           </div>
         </div>
 
@@ -779,32 +797,24 @@ export function InstructorAssessmentsPanel({
                 No assessments recorded yet for {selectedOffering.courseCode} section {selectedOffering.sectionID} ({selectedOffering.semester}).
               </p>
             ) : (
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>ID</th>
-                      <th>ILO</th>
-                      <th>Instrument</th>
-                      <th className="num">Target</th>
-                      <th className="num">Attained</th>
-                      <th>Result</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {offeringAssessments.map((a) => (
-                      <tr key={a.assessmentID}>
-                        <td>#{a.assessmentID}</td>
-                        <td><strong>{a.iloCode}</strong></td>
-                        <td>{a.instrument}</td>
-                        <td className="num">{a.targetThreshold}</td>
-                        <td className="num">{a.attainedValue}</td>
-                        <td><span className={statusClass(a.result)}>{a.result}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <Cylinders
+                key={selectedOfferingKey}
+                measures={offeringAssessments.map((a) => ({
+                  id: a.assessmentID,
+                  code: a.iloCode,
+                  statement: courseIlos.find((ilo) => ilo.iloCode === a.iloCode)?.statement ?? a.iloCode,
+                  instrument: a.instrument,
+                  target: a.targetThreshold,
+                  attained: a.attainedValue,
+                }))}
+              >
+                {(measure) => {
+                  const unmet = unmetAssessments.find((item) => item.assessmentID === measure.id);
+                  if (!unmet) return null;
+                  if (unmet.correctiveAction) return <div className="act"><small>Corrective action</small>{unmet.correctiveAction}</div>;
+                  return <ActionNote busy={busy} onSave={(text) => handleSaveCorrectiveAction(measure.id, text)} />;
+                }}
+              </Cylinders>
             )}
           </div>
         )}
@@ -941,7 +951,6 @@ export function InstructorAssessmentsPanel({
         <div className="panel-header">
           <div>
             <h3>Assessments Below Target (Unmet)</h3>
-            <span className="subnote">Review unmet assessments across your offerings and document corrective actions.</span>
           </div>
           <span className="row-count">{unmetAssessments.length} unmet</span>
         </div>
