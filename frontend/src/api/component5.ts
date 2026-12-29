@@ -1,3 +1,4 @@
+import { announceChange } from '../lib/changed';
 import type { SqlRow } from '../types/gcaimp';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
@@ -62,6 +63,15 @@ export const ROLES = {
   reviewer: 'Curriculum Reviewer',
 } as const;
 
+/** One of the member's own rows in the audit log. */
+export interface ActivityRow {
+  logId: number;
+  actionType: string;
+  itemType: 'Proposal' | 'Approval' | 'Initiative' | 'Assessment' | 'Evidence';
+  loggedAt: string;
+  changeSummary: string | null;
+}
+
 export async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
@@ -76,6 +86,7 @@ export async function send<T>(path: string, method = 'GET', body?: unknown): Pro
     throw new ApiError(toProblem(response.status, data));
   }
 
+  if (method !== 'GET') announceChange();
   return data as T;
 }
 
@@ -91,6 +102,7 @@ export async function sendFormData<T>(path: string, body: FormData): Promise<T> 
     throw new ApiError(toProblem(response.status, data));
   }
 
+  announceChange();
   return data as T;
 }
 
@@ -151,6 +163,7 @@ export const component5Api = {
     adminLevel: string;
   }) => send<Session>('/auth/register-admin', 'POST', body),
   logout: () => send<{ message: string }>('/auth/logout', 'POST'),
+  myActivity: () => send<ActivityRow[]>('/members/me/activity'),
   myProfile: () => send<MemberProfile>('/members/me/profile'),
   uploadProfilePicture: (file: File) => {
     const body = new FormData();

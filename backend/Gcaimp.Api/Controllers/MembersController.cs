@@ -141,6 +141,35 @@ public sealed class MembersController(ISqlExecutor sqlExecutor, AuthService auth
         return Ok(detail);
     }
 
+    // The member's own rows of the audit log. Levels and badges are worked out from them.
+    [HttpGet("me/activity")]
+    public async Task<IActionResult> GetMyActivity(CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentMemberId(out var memberId))
+        {
+            return Unauthorized();
+        }
+
+        var rows = await sqlExecutor.QueryAsync(
+            "SELECT * FROM dbo.ViewAuditLog(@StartDate, @EndDate)",
+            [
+                new SqlParameter("@StartDate", new DateTime(2000, 1, 1)),
+                new SqlParameter("@EndDate", DateTime.Today.AddDays(1))
+            ],
+            cancellationToken: cancellationToken);
+
+        return Ok(rows
+            .Where(row => Convert.ToInt32(row["ActorID"]) == memberId)
+            .Select(row => new
+            {
+                logId = Convert.ToInt32(row["LogID"]),
+                actionType = row["ActionType"],
+                itemType = row["ItemType"],
+                loggedAt = row["LoggedAt"],
+                changeSummary = row["ChangeSummary"]
+            }));
+    }
+
     [HttpGet("me/profile")]
     public async Task<IActionResult> GetMyProfile(CancellationToken cancellationToken)
     {

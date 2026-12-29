@@ -40,6 +40,27 @@ function Beard({ look }: { look: FaceLook }) {
   return <path className="fc-lip" fill="none" stroke="#8c3f33" strokeWidth="7" strokeLinecap="round" d="M222 304q34 28 68 0" />;
 }
 
+const LEAVES = [[128, 196, -64], [140, 158, -46], [164, 124, -28], [198, 98, -12]];
+
+function Hat({ look }: { look: FaceLook }) {
+  switch (look.hat) {
+    case 'beret':
+      return <><path fill="#d7261e" d="M116 134C100 74 190 34 276 46c84 10 142 52 126 92-10 22-60 10-140 4s-134 16-146-8Z" /><path fill="none" stroke="#a81a14" strokeWidth="9" strokeLinecap="round" d="M136 140q120-22 252 4M262 46l8-22" /></>;
+    case 'field':
+      return <><path fill="#c9ab70" d="M160 134C156 62 196 34 226 44q30 12 60 0c32-10 70 18 66 90Z" /><path fill="#5d4a2b" d="M159 112q97 22 194 0l1 26H158Z" /><path fill="#b79a63" d="M60 142q196-34 392 0c-30 34-110 26-196 26S90 176 60 142Z" /></>;
+    case 'goggles':
+      return <><path fill="none" stroke="#26262b" strokeWidth="18" d="M130 168q126-58 252 0" /><g fill="#bfe3ee" stroke="#26262b" strokeWidth="11"><circle cx="210" cy="140" r="38" /><circle cx="302" cy="140" r="38" /></g><path fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round" d="M190 132q6-14 20-16M282 132q6-14 20-16" /></>;
+    case 'cap':
+      return <><path fill="#26262b" d="M148 172v-62h216v62q-108-42-216 0Z" /><path fill="#17171a" stroke="#3a3a43" strokeWidth="4" strokeLinejoin="round" d="m256 34 196 62-196 62L60 96Z" /><path fill="none" stroke="#f5c93b" strokeWidth="8" strokeLinecap="round" d="M256 96 404 112v72" /><path fill="#f5c93b" d="M392 180h24l7 44h-38Z" /></>;
+    case 'helmet':
+      return <><circle cx="256" cy="226" r="186" fill="#cfe6f5" opacity=".16" /><circle cx="256" cy="226" r="186" fill="none" stroke="#f1f2f6" strokeWidth="26" /><path fill="none" stroke="#fff" strokeWidth="13" strokeLinecap="round" opacity=".85" d="M122 158q26-52 78-76" /><rect x="46" y="194" width="34" height="78" rx="15" fill="#d7261e" /><rect x="432" y="194" width="34" height="78" rx="15" fill="#d7261e" /></>;
+    case 'laurel':
+      return <g fill="#f5c93b" stroke="#b8862b" strokeWidth="3">{[1, -1].map((side) => <g key={side} transform={side === 1 ? undefined : 'matrix(-1 0 0 1 512 0)'}>{LEAVES.map(([x, y, turn]) => <g key={x} transform={`translate(${x} ${y}) rotate(${turn})`}><path d="M-34 0Q-6-26 34 0-6 24-34 0Z" /><path d="M-22 26Q6 4 40 22 10 46-22 26Z" /></g>)}</g>)}</g>;
+    default:
+      return null;
+  }
+}
+
 /** Looks at the pointer, blinks, and lifts its brows when it is pressed. */
 export function Face({ face, still = false }: { face: FaceKey; still?: boolean }) {
   const look = FACES[face];
@@ -106,6 +127,7 @@ export function Face({ face, still = false }: { face: FaceKey; still?: boolean }
         </g>
         {look.glasses && <g fill="none" stroke="#3a3a3a" strokeWidth="6">{look.glasses === 'round' ? <><circle cx="210" cy="232" r="33" /><circle cx="302" cy="232" r="33" /></> : <><rect x="174" y="206" width="70" height="52" rx="14" /><rect x="268" y="206" width="70" height="52" rx="14" /></>}<path d="M243 229q13-8 26 0M176 228l-28-5M336 228l28-5" /></g>}
         <g className="fc-brows" fill="none" stroke={look.brow} strokeWidth={look.style === 'swept' ? 17 : 10} strokeLinecap="round"><path d="M182 190q26-14 52 0" /><path d="M278 190q26-14 52 0" /></g>
+        <Hat look={look} />
       </g>
     </svg>
   );

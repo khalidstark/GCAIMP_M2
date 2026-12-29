@@ -11,8 +11,9 @@ import {
 import { Notice, type NoticeState } from '../components/Notice';
 import { SqlDataPanel } from '../components/SqlDataPanel';
 import { gcaimpApi } from '../api/gcaimp';
-import { faceStoreKey, type FaceKey } from '../components/personal/faces';
-import { writeStore } from '../lib/store';
+import type { FaceKey } from '../components/personal/faces';
+import { ProgressSection } from '../components/personal/ProgressSection';
+import { saveFace } from '../lib/facePicture';
 import { reducedMotion } from '../lib/motion';
 import { useLoad } from '../lib/useLoad';
 import type { TabKey } from '../App';
@@ -103,14 +104,11 @@ function ProfileSection({
     }
   }
 
-  /** The drawing is saved as a normal picture, and remembered here so it stays alive on this device. */
-  async function saveFace(drawing: Promise<File>, face: FaceKey) {
+  async function pickFace(drawing: Promise<File>, face: FaceKey) {
     setNotice(null);
     setUploading(true);
     try {
-      const result = await component5Api.uploadProfilePicture(await drawing);
-      writeStore(faceStoreKey(session.universityIdNo), { face, url: result.profilePictureUrl });
-      onSessionChange({ ...session, profilePictureUrl: result.profilePictureUrl });
+      onSessionChange(await saveFace(session, drawing, face));
       onProfileUpdated();
     } catch (error) {
       setNotice({ kind: 'error', problem: problemOf(error) });
@@ -126,7 +124,7 @@ function ProfileSection({
         member={{ ...(profile ?? session), profilePictureUrl: session.profilePictureUrl ?? profile?.profilePictureUrl ?? null }}
         uploading={uploading}
         onUpload={(file) => void uploadPicture(file)}
-        onFace={(file, face) => void saveFace(file, face)}
+        onFace={(file, face) => void pickFace(file, face)}
       />
     </section>
   );
@@ -510,6 +508,8 @@ export function MembersPage({ session, onSessionChange, initialMember = null, on
       />
 
       <WorkStrip session={session} onNavigate={(tab, view) => (tab === 'members' && view ? open(Number(view)) : onNavigate?.(tab, view))} />
+
+      <ProgressSection />
 
       {isAdmin && (
         <section ref={directory} aria-labelledby="all-members">

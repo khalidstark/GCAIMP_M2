@@ -1,3 +1,4 @@
+import { announceChange } from '../lib/changed';
 import { ApiError, type ApiProblem } from './component5';
 import type {
   AddIloRequest,
@@ -42,6 +43,7 @@ async function send<T>(path: string, method = 'GET', body?: unknown): Promise<T>
     throw new ApiError(toProblem(response.status, data));
   }
 
+  if (method !== 'GET') announceChange();
   return data as T;
 }
 

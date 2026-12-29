@@ -22,6 +22,7 @@ flowchart LR
 
 ### 2. Members & Directory (`/api/members`)
 - Personal profile inspection and contact editing (`GET /api/members/me/profile`, `PATCH /api/members/me/contact`).
+- Levels, badges and unlockable characters worked out from the member's own records (`GET /api/members/me/activity` reads `dbo.ViewAuditLog`); nothing extra is stored in the database.
 - System Admin directory management: member creation, account status updates, Instructor/TA role assignment, and System Admin-only faculty member statistics (`/api/members/faculty-stats`).
 
 ### 3. Curriculum & Approval Workflow (`/api/curriculum`)

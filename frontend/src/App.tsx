@@ -5,6 +5,8 @@ import { Notice, type NoticeState } from './components/Notice';
 import { CardDialog } from './components/objects/CardDialog';
 import type { CardMember } from './components/objects/IdCard';
 import { Portrait } from './components/personal/Portrait';
+import { LevelChip } from './components/personal/LevelChip';
+import { RewardDialog } from './components/personal/RewardDialog';
 import { ReminderTab } from './components/personal/ReminderTab';
 import { TrashDialog } from './components/personal/TrashDialog';
 import { WelcomeCurtain } from './components/WelcomeCurtain';
@@ -22,6 +24,9 @@ import { OutcomesPage } from './pages/OutcomesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import type { CurriculumViewKey } from './lib/curriculumViews';
 import type { InnovationViewKey } from './lib/innovationViews';
+import { saveFace } from './lib/facePicture';
+import { ProgressContext } from './lib/progress';
+import { useProgress } from './lib/useProgress';
 import { visibleTabKeys } from './lib/roleAccess';
 import { watchPresses } from './lib/press';
 import { toggleTheme, useDark } from './lib/theme';
@@ -33,6 +38,7 @@ import './general.css';
 import './experience.css';
 import './objects.css';
 import './personal.css';
+import './progress.css';
 
 export type TabKey = 'overview' | 'members' | 'curriculum' | 'curriculum-rag' | 'offerings' | 'outcomes' | 'innovation' | 'notifications' | 'accreditation' | 'dashboards';
 
@@ -94,6 +100,7 @@ export default function App() {
   const [trashOpen, setTrashOpen] = useState(false);
   const dark = useDark();
   const trash = useTrash(session?.memberId);
+  const progress = useProgress(session, welcome !== null);
   const [searchQuery, setSearchQuery] = useState('');
   useEffect(watchPresses, []);
   const endWelcome = useCallback(() => setWelcome(null), []);
@@ -107,6 +114,11 @@ export default function App() {
     setOpenMessage(tab === 'notifications' && view ? Number(view) : null);
     setOpenMember(tab === 'members' && view ? Number(view) : null);
     setInnovationView(tab === 'innovation' ? (view as InnovationViewKey | undefined) : undefined);
+  }
+
+  function showProgress() {
+    navigate('members');
+    window.setTimeout(() => document.getElementById('progress')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
   }
 
   const refreshUnread = useCallback(() => {
@@ -292,6 +304,7 @@ export default function App() {
             >
               <Icon name={dark ? 'sun' : 'moon'} />
             </button>
+            {progress.now && <LevelChip now={progress.now} gained={progress.gained} onOpen={showProgress} />}
             <button type="button" className="bell" aria-label="Open notifications" onClick={() => navigate('notifications')}>
               <Icon name="bell" />
               {unreadCount > 0 && <span className="bell-dot" />}
@@ -320,6 +333,7 @@ export default function App() {
         </header>
 
         <Notice notice={notice} onClose={() => setNotice(null)} />
+        <ProgressContext.Provider value={progress.now}>
         <main className="page-enter" key={activeTab}>
           {PAGE_TITLES[activeTab] && <div className="page-title"><h1>{PAGE_TITLES[activeTab]}</h1></div>}
           {activeTab === 'overview' && <OverviewPage session={session} shortcuts={tabs} onNavigate={navigate} />}
@@ -341,7 +355,21 @@ export default function App() {
             <DashboardsPage session={session} onNavigate={navigate} onCountChange={refreshUnread} />
           )}
         </main>
+        </ProgressContext.Provider>
       </div>
+      {progress.prize && (
+        <RewardDialog
+          reward={progress.prize}
+          onClose={progress.closePrize}
+          onUse={async (drawing, face) => {
+            try {
+              setSession(await saveFace(session, drawing, face));
+            } catch (error) {
+              setNotice({ kind: 'error', problem: problemOf(error) });
+            }
+          }}
+        />
+      )}
       {trashOpen && <TrashDialog member={session.memberId} onClose={() => setTrashOpen(false)} />}
       {card && <CardDialog member={card.member} source={card.source} onClose={() => setCard(null)} />}
     </div>
